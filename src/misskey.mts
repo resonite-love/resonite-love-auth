@@ -2,8 +2,8 @@ import {randomBytes, createHash} from 'node:crypto';
 import {Router, Request, RequestHandler} from 'express';
 import type {PrismaClient, User} from '@prisma/client';
 
-export const MISSKEY_ORIGINS = ['https://misskey.resonite.love', 'https://misskey.grid-space.io'] as const;
-export const LEGACY_ORIGIN = MISSKEY_ORIGINS[0];
+import {MISSKEY_ORIGINS, LEGACY_ORIGIN, linkedIdentities, reconcileIdentity, type BankIdentity} from './identity.mjs';
+export {MISSKEY_ORIGINS, LEGACY_ORIGIN} from './identity.mjs';
 type AuthRequest = Request & {user?: User};
 type Attempt = {origin: string; verifier: string; userId?: string; expires: number};
 
@@ -14,6 +14,7 @@ export function createMisskeyRouter(options: {
   checkToken: RequestHandler;
   generateLongToken: (user: User) => Promise<string>;
   fetch?: typeof fetch;
+  reconcileBank?: (identity: BankIdentity) => Promise<void>;
 }) {
   const router = Router();
   const attempts = new Map<string, Attempt>();
@@ -67,23 +68,13 @@ export function createMisskeyRouter(options: {
       const externalUserId = identity.id;
       const username = identity.username;
       const displayName = typeof identity.name === 'string' && identity.name ? identity.name : username;
-      const user = await options.prisma.$transaction(async tx => {
-        const linked = await tx.misskeyAccount.findUnique({where: {origin_externalUserId: {origin: attempt.origin, externalUserId}}});
-        if (attempt.userId && linked && linked.userId !== attempt.userId) throw new Error('IDENTITY_ALREADY_LINKED');
-        let owner = linked ? await tx.user.findUniqueOrThrow({where: {id: linked.userId}}) :
-          attempt.userId ? await tx.user.findUniqueOrThrow({where: {id: attempt.userId}}) :
-          attempt.origin === LEGACY_ORIGIN ? await tx.user.findUnique({where: {misskeyId: externalUserId}}) : null;
-        if (!owner) owner = await tx.user.create({data: {displayName, ...(attempt.origin === LEGACY_ORIGIN ? {misskeyId: externalUserId} : {})}});
-        const existing = await tx.misskeyAccount.findUnique({where: {userId_origin: {userId: owner.id, origin: attempt.origin}}});
-        if (existing && existing.externalUserId !== externalUserId) throw new Error('IDENTITY_ALREADY_LINKED');
-        await tx.misskeyAccount.upsert({where: {origin_externalUserId: {origin: attempt.origin, externalUserId}}, create: {origin: attempt.origin, externalUserId, username, userId: owner.id}, update: {username}});
-        await tx.user.update({where: {id: owner.id}, data: {displayName: owner.displayName ?? displayName, ...(attempt.origin === LEGACY_ORIGIN ? {misskeyId: externalUserId} : {})}});
-        await tx.log.create({data: {userId: owner.id, type: attempt.userId ? 'linkMisskey' : 'loginWithMisskey', data: {origin: attempt.origin, externalUserId}}});
-        return owner;
-      });
+      const identities = await linkedIdentities({origin: attempt.origin, userId: externalUserId, username}, request);
+      const user = await reconcileIdentity(options.prisma, identities, displayName, options.reconcileBank ?? (async () => { throw new Error('Bank reconciliation unavailable'); }), attempt.userId);
+      await options.prisma.log.create({data: {userId: user.id, type: attempt.userId ? 'linkMisskey' : 'loginWithMisskey', data: {origin: attempt.origin, externalUserId}}});
       const jwt = await options.generateLongToken(user);
       return res.cookie('refresh_token', jwt, cookie).json({success: true});
     } catch (error) {
+      if (error instanceof Error && error.message === 'BANK_ACCOUNT_CONFLICT') return res.status(409).json({success: false, message: '複数の口座に残高があるため、自動で統合できません。運営に確認してください。'});
       if (error instanceof Error && error.message === 'IDENTITY_ALREADY_LINKED') return res.status(409).json({success: false, message: 'このアカウントは既に別の連携があります。既存口座を使う場合は、元のAuthアカウントでログインしてから追加してください。'});
       return res.status(502).json({success: false, message: 'Misskeyとの連携に失敗しました。もう一度ログインしてください。'});
     }

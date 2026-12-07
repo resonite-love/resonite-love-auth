@@ -8,6 +8,8 @@ import {createViteDevServer} from "./viteServer.mjs";
 import {config} from 'dotenv';
 import {createMisskeyRouter, LEGACY_ORIGIN, MISSKEY_ORIGINS} from './misskey.mjs';
 import path from 'node:path';
+import {canonicalUser, findIdentityUser, linkedIdentities} from './identity.mjs';
+import {reconcileBank} from './bank.mjs';
 
 config()
 
@@ -100,11 +102,7 @@ const checkTokenMiddleware = async (req: RequestWithUser, res: express.Response,
       return
     }
 
-    const user = await prisma.user.findUnique({
-      where: {
-        id: userId
-      }
-    })
+    const user = await canonicalUser(prisma, userId);
 
     if (!user) {
       res.status(400).json({
@@ -317,8 +315,13 @@ app.get("/api/user/search", async (req, res) => {
   const misskeyId = req.query.misskeyId;
   const origin = typeof req.query.misskeyHost === 'string' ? req.query.misskeyHost : LEGACY_ORIGIN;
   if (typeof misskeyId !== 'string' || !misskeyId || !(MISSKEY_ORIGINS as readonly string[]).includes(origin)) return res.status(400).json({success: false});
-  const account = await prisma.misskeyAccount.findUnique({where: {origin_externalUserId: {origin, externalUserId: misskeyId}}, include: {user: true}});
-  const user = account?.user ?? (origin === LEGACY_ORIGIN ? await prisma.user.findUnique({where: {misskeyId}}) : null);
+  let user;
+  try {
+    const identities = await linkedIdentities({origin, userId: misskeyId, username: ''});
+    user = await findIdentityUser(prisma, identities);
+  } catch {
+    return res.status(503).json({success: false, message: 'アカウントの紐づきを確認できません。しばらく待って再読み込みしてください。'});
+  }
   if (!user) return res.json({success: false, message: "ユーザーが見つかりません"});
   return res.json({success: true, data: user});
 });
@@ -482,7 +485,7 @@ app.post("/api/oauth/discord/link", checkTokenMiddleware, async (req: RequestWit
   return
 })
 
-app.use('/api/oauth/misskey', createMisskeyRouter({prisma, clientId, redirectUri, checkToken: checkTokenMiddleware, generateLongToken}));
+app.use('/api/oauth/misskey', createMisskeyRouter({prisma, clientId, redirectUri, checkToken: checkTokenMiddleware, generateLongToken, reconcileBank}));
 
 const userSearchCache: Record<string, any> = {}
 app.get("/api/proxy/resonite/users", async (req, res) => {
@@ -560,7 +563,8 @@ const generateShortToken = async (user: User, link: string = "NO_CONTAIN_LINK") 
     aud = "NO_CONTAIN_LINK"
   }
 
-  return await new SignJWT(user)
+  const aliases = await prisma.userAlias.findMany({where: {userId: user.id}, select: {id: true}});
+  return await new SignJWT({...user, authUserIds: aliases.map(alias => alias.id)})
     .setProtectedHeader({alg: 'EdDSA'})
     .setAudience(aud)
     .setExpirationTime('60s')

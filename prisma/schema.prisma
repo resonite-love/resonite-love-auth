@@ -21,6 +21,14 @@ model User {
   displayName      String?
   misskeyAccounts  MisskeyAccount[]
   logs             Log[]
+  aliases          UserAlias[]
+}
+
+model UserAlias {
+  id String @id
+  userId String
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([userId])
 }
 
 model MisskeyAccount {

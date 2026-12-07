@@ -9,6 +9,7 @@ import {createMisskeyRouter, LEGACY_ORIGIN} from '../build/misskey.mjs';
 test('Misskey OAuth identity integration with PostgreSQL', async t => {
   assert.match(process.env.DATABASE_URL ?? '', /auth_test/, 'Use only the isolated test database');
   const prisma = new PrismaClient();
+  await prisma.userAlias.deleteMany();
   await prisma.misskeyAccount.deleteMany();
   await prisma.log.deleteMany();
   await prisma.user.deleteMany();
@@ -23,6 +24,8 @@ test('Misskey OAuth identity integration with PostgreSQL', async t => {
     checkToken(req, res, next) { if (!currentUser) return res.sendStatus(401); req.user = currentUser; next(); },
     generateLongToken: async user => `test-session-${user.id}`,
     fetch: async (url, options) => {
+      url = new URL(url);
+      if (url.pathname === '/api/gridspace/identity') return Response.json({linked: false, available: true, identities: []});
       if (url.pathname === '/oauth/token') {
         exchanges.push(new URLSearchParams(options.body));
         return Response.json({access_token: 'test-upstream-token'}, {status: upstreamStatus});
