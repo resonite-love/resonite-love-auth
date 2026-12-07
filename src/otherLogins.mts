@@ -23,7 +23,7 @@ export function createOtherLogins(options: {
   const otps = new Map<string, Otp>();
   const discordAttempts = new Map<string, DiscordAttempt>();
   const redirectUri = new URL('/', options.origin).href;
-  router.use((req, res, next) => {
+  router.use(['/loginRequest', '/login', '/oauth/resonite', '/oauth/discord'], (req, res, next) => {
     if (req.headers.origin && req.headers.origin !== new URL(options.origin).origin) return res.sendStatus(403);
     next();
   });
