@@ -215,3 +215,13 @@ export const deleteAvatar = async () => {
   const response = await fetch('/api/user/avatar', {method: 'DELETE'});
   return await response.json();
 };
+
+export type BankBalance =
+  | {status: 'ready'; balance: string}
+  | {status: 'not_linked' | 'unavailable' | 'disabled'};
+
+export const getBankBalance = async (signal: AbortSignal): Promise<BankBalance> => {
+  const response = await fetch('/api/apps/zoubank/balance', {signal, cache: 'no-store'});
+  if (!response.ok) throw new Error('Bank balance unavailable');
+  return await response.json() as BankBalance;
+};

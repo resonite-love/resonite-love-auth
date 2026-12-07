@@ -39,7 +39,7 @@ export const UserInfo = () => {
   const legacy = userInfo.misskeyAccounts?.find(account => account.origin === 'https://misskey.resonite.love');
   const grid = userInfo.misskeyAccounts?.find(account => account.origin === 'https://misskey.grid-space.io');
   const displayName = userInfo.displayName || resoniteUser?.username || appName;
-  const authId = userInfo.id;
+  const authId = `koko_${userInfo.id}`;
   async function copyAuthId() {
     try {
       await navigator.clipboard.writeText(authId);

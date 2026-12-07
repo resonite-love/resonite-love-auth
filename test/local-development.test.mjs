@@ -23,6 +23,28 @@ test('local development rejects production, remote origins and unrelated databas
   }
 });
 
+test('local bank integration accepts only a separate loopback origin and its login callback', async () => {
+  const bankOrigin = 'http://127.0.0.1:53450';
+  assert.equal(localDevelopmentConfig({...env, BANK_ORIGIN: bankOrigin}).bankOrigin, bankOrigin);
+  for (const value of ['https://zoubank.resonite.love', 'http://remote.example', env.PUBLIC_URL,
+    bankOrigin + '/api', bankOrigin + '?other=1', 'http://user:password@127.0.0.1:53450']) {
+    assert.throws(() => localDevelopmentConfig({...env, BANK_ORIGIN: value}));
+  }
+  const app = express();
+  app.use('/api', localDevelopmentApi('http://127.0.0.1:53440', undefined, bankOrigin));
+  app.all('*', (_req, res) => res.sendStatus(204));
+  const server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  try {
+    const base = 'http://127.0.0.1:' + server.address().port;
+    assert.equal((await fetch(base + '/api/claim?link=' + encodeURIComponent(bankOrigin + '/login'))).status, 204);
+    for (const link of ['https://zoubank.resonite.love/login', bankOrigin + '/other',
+      'http://127.0.0.1:53451/login', bankOrigin + '/login?other=1']) {
+      assert.equal((await fetch(base + '/api/claim?link=' + encodeURIComponent(link))).status, 403);
+    }
+  } finally { server.close(); await once(server, 'close'); }
+});
+
 test('local mode permits real OAuth and denies synthetic login and downstream tokens', async () => {
   const app = express();
   app.use('/api', localDevelopmentApi('http://127.0.0.1:53440'));

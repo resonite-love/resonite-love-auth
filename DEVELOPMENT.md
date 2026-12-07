@@ -8,14 +8,16 @@ npm run dev
 Open http://127.0.0.1:53440/ and use GridSpace or Resonite.love sign-in.
 All four login methods are shown at the same level. The Resonite user input is shown only after selecting Resonite, or when a userId or username query is present. There is no synthetic login.
 
+The profile displays and copies the public KokoAuth ID as `koko_<UUID>`. The database ID and signed application-token identity remain the original UUID, so existing sessions, provider links and integrations do not need a migration. Zoubank accepts both the public form and legacy bare UUIDs when resolving a recipient's main account.
+
 - Requires Node 24, Docker Desktop, OpenSSH and internet access.
 - Uses real OAuth authorization, PKCE and account information from the selected Misskey server. The permission requested is `read:account`.
 - Auth records go to a separate local PostgreSQL database at 127.0.0.1:55434 (`kokoauth_dev`), persisted in the `kokoauth-local-dev_kokoauth_dev_data` Docker volume.
 - Generates independent signing keys in memory on each start. Production Auth signing keys and database data are not loaded. Existing provider credentials may be used through the private local configuration.
 - Resonite's bot-based authentication, Discord, Resonite.love Misskey and GridSpace retain their existing login controls.
-- Provider credentials are read only from the environment or the ignored `.env.development.local` file. Only `RESONITE_USERNAME`, `RESONITE_PASSWORD`, `DISCORD_CLIENT_ID` and `DISCORD_CLIENT_SECRET` are imported; database URLs and signing keys are never loaded from it.
+- Provider credentials are read only from the environment or the ignored `.env.development.local` file. Only `RESONITE_USERNAME`, `RESONITE_PASSWORD`, `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` and the optional `BANK_ORIGIN` are imported; database URLs and signing keys are never loaded from it.
 - Discord requires `http://127.0.0.1:53440/` as an allowed redirect URI in its application settings. A fresh local Auth database has no pre-existing Discord links; first sign in with another method and link Discord.
-- Downstream application tokens and bank reconciliation are disabled locally.
+- Downstream application tokens and bank reconciliation are disabled locally unless `BANK_ORIGIN` points to a separate loopback HTTP origin. When configured, only that bank's `/login` callback can receive an application token.
 - Both the app and database bind to loopback.
 - Misskey requires a public HTTPS client ID. An SSH tunnel through localhost.run exposes only a dedicated server at port 53441, serving static `GET /client-metadata` JSON. It exposes no application routes, tokens or user data.
 - OAuth returns directly to `http://127.0.0.1:53440/callback`. Browse from this PC.
@@ -58,3 +60,11 @@ react-easy-crop provides square crop positioning and zoom before saving. The bro
 PUT /api/user/avatar accepts JSON {dataUrl}; DELETE /api/user/avatar removes the current user’s image. Both require the authenticated session and same-origin requests. GET /api/user includes avatarDataUrl. UserAvatar stores one base64 data URL per User, with a database CHECK for the 100KB cap. The image is kept separate from User scalars and never enters session JWTs. Account merging transfers the source image only when the existing owner has no image. The additive migration was applied to local development and the isolated test database.
 
 Validation: 48 tests passed, schema comparison found no difference, builds/type checks passed, npm audit reported 0 findings. Browser checks covered choosing an image, square cropping, dragging and zooming, and the actual client compressor produced a 256 × 256 WebP data URL of 7575 bytes. The temporary component preview was removed.
+
+## Local bank integration
+
+Set `BANK_ORIGIN=http://127.0.0.1:53450` in the environment or ignored `.env.development.local`, then restart `npm run dev`. The application link, token audience and reconciliation endpoint all use this origin. Reconciliation calls `/api/auth/reconcile` through the bank frontend's API proxy.
+
+Start the bank backend and frontend with `npm run dev:local` in their respective repositories. The backend uses `AUTH_PUBLIC_KEY_URL=http://127.0.0.1:53440/api/publickey` and `APP_AUDIENCE=http://127.0.0.1:53450`. Restart the bank backend after restarting Auth, because its cached public key must match Auth's newly generated development key. Production configuration and data are not used.
+
+The Auth application card also displays the signed-in user's bank balance via a private, read-only endpoint. See BANK-BALANCE.md for status handling. It preserves decimal precision and does not create wallets or store balances in Auth.

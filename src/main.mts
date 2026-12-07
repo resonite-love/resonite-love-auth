@@ -15,6 +15,7 @@ import {localDevelopmentApi, localDevelopmentConfig} from './localDevelopment.mj
 import {RegistrationFlow} from './registration.mjs';
 import {createOtherLogins} from './otherLogins.mjs';
 import {createProfileRouter} from './profile.mjs';
+import {createBankBalanceRouter} from './bankBalance.mjs';
 
 if (process.env.LOCAL_DEV_MODE !== '1') config()
 const localDevelopment = localDevelopmentConfig(process.env);
@@ -68,7 +69,7 @@ app.use((req, res, next) => req.path === '/api/user/avatar' ? next() : parseJson
 app.use(cookieParser())
 app.use(express.urlencoded({extended: true}));
 app.use(cors())
-if (localDevelopment.enabled) app.use('/api', localDevelopmentApi(localDevelopment.origin, {resonite: resoniteEnabled, discord: discordEnabled}));
+if (localDevelopment.enabled) app.use('/api', localDevelopmentApi(localDevelopment.origin, {resonite: resoniteEnabled, discord: discordEnabled}, localDevelopment.bankOrigin));
 
 if (process.env.NODE_ENV === "production") {
   app.use(express.static('front/dist'))
@@ -84,7 +85,7 @@ async function getSessionUser(req: Request): Promise<User | null> {
     return await canonicalUser(prisma, payload.id);
   } catch { return null; }
 }
-const reconcileAccounts = localDevelopment.enabled ? async () => {} : reconcileBank;
+const reconcileAccounts = localDevelopment.enabled && !localDevelopment.bankOrigin ? async () => {} : reconcileBank;
 const registration = new RegistrationFlow({prisma, origin: process.env.PUBLIC_URL, getSession: getSessionUser, reconcileBank: reconcileAccounts});
 const checkTokenMiddleware = async (req: RequestWithUser, res: express.Response, next: express.NextFunction) => {
   const user = await getSessionUser(req);
@@ -93,6 +94,8 @@ const checkTokenMiddleware = async (req: RequestWithUser, res: express.Response,
   next();
 };
 app.use('/api', createProfileRouter({prisma, origin: process.env.PUBLIC_URL, getSession: getSessionUser}));
+app.use('/api', createBankBalanceRouter({origin: process.env.PUBLIC_URL, getSession: getSessionUser,
+  bankOrigin: localDevelopment.enabled ? localDevelopment.bankOrigin : process.env.BANK_ORIGIN ?? 'https://zoubank.resonite.love'}));
 app.post('/api/registration/start', checkTokenMiddleware, registration.start);
 app.post('/api/registration/complete', checkTokenMiddleware, registration.complete);
 app.post('/api/registration/cancel', checkTokenMiddleware, (req, res) => {

@@ -21,12 +21,12 @@ const env = {...process.env,
 };
 delete env.VITE_APP_NAME;
 delete env.VITE_HEADER_NAME;
-delete env.BANK_ORIGIN;
-const providerNames = ['RESONITE_USERNAME', 'RESONITE_PASSWORD', 'DISCORD_CLIENT_ID', 'DISCORD_CLIENT_SECRET'];
+const providerNames = ['RESONITE_USERNAME', 'RESONITE_PASSWORD', 'DISCORD_CLIENT_ID', 'DISCORD_CLIENT_SECRET', 'BANK_ORIGIN'];
 try {
   const settings = parse(readFileSync(path.join(root, '.env.development.local')));
   for (const name of providerNames) if (settings[name]) env[name] = settings[name];
 } catch (error) { if (error.code !== 'ENOENT') throw error; }
+env.VITE_BANK_ORIGIN = env.BANK_ORIGIN ?? '';
 
 const children = [];
 const metadata = createOAuthMetadataServer(new URL('/callback', env.PUBLIC_URL).href);
@@ -96,7 +96,8 @@ try {
   console.log('Real GridSpace / Resonite.love OAuth; independent local data.');
   tunnel.on('exit', code => { if (!closing) { console.error('OAuth metadata tunnel stopped'); close(code || 1); } });
   watch([compiler, '--watch', '--preserveWatchOutput']);
-  watch(['--watch', 'build/main.mjs']);
+  const watchPaths = ['win32', 'darwin'].includes(process.platform) ? ['--watch-path=./build'] : [];
+  watch(['--watch', ...watchPaths, 'build/main.mjs']);
 } catch (error) {
   console.error(error.message);
   close(1);
