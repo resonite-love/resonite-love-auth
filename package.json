@@ -1,6 +1,6 @@
 {
   "name": "neos-auth-system",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "",
   "main": "./build/main.mjs",
   "scripts": {
@@ -27,7 +27,8 @@
     "react-dom": "^18.2.0",
     "resonite-client-beta": "file:vendor/resonite-client-beta",
     "typescript": "^5.2.2",
-    "vite": "^6.4.6"
+    "vite": "^6.4.6",
+    "cors": "^2.8.5"
   },
   "devDependencies": {
     "@types/cookie-parser": "^1.4.4",
@@ -39,7 +40,6 @@
     "@typescript-eslint/eslint-plugin": "^8.74.0",
     "@typescript-eslint/parser": "^8.74.0",
     "@vitejs/plugin-react": "^4.7.0",
-    "cors": "^2.8.5",
     "eslint": "^8.45.0",
     "eslint-plugin-react-hooks": "^4.6.0",
     "eslint-plugin-react-refresh": "^0.4.3",
