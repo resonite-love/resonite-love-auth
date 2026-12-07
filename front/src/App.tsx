@@ -95,7 +95,6 @@ function App() {
                 <Divider sx={{paddingTop: "1em", paddingBottom: "1em"}}>
                   <Chip label={t.externalLoginLabel}/>
                 </Divider>
-                <small>{t.externalLoginDesc}</small>
                 <Button variant={"outlined"} sx={{
                   backgroundColor: "#7289DA",
                   color: "white",
