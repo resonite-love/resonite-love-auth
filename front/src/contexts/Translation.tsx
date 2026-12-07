@@ -5,7 +5,7 @@ import {usePersistent} from "../usePersistent.ts";
 export interface ITranslationState {
     language: Language;
     setLanguage: (language: Language) => void;
-    t: any
+    t: Record<string, string>
 }
 
 
@@ -18,7 +18,7 @@ const TranslationContext = createContext<ITranslationState | undefined>(undefine
 export const TranslationProvider = ({children}: ITranslationProps) => {
     const [language, setLanguage] = usePersistent<Language>("lang", "ja")
 
-    const [t, setT] = useState({})
+    const [t, setT] = useState<Record<string, string>>({})
 
     useEffect(() => {
         switch (language) {

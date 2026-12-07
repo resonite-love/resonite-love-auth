@@ -1,303 +1,122 @@
-import {createContext, ReactNode, useContext, useEffect, useMemo, useState} from "react";
-import {
-    BasicResponse,
-    claim,
-    discordLink,
-    discordLogin,
-    getUserInfo,
-    linkMisskey,
-    login as apiLogin,
-    loginRequest, loginWithMisskey,
-    refresh
-} from "../api.ts";
+import {createContext, ReactNode, useContext, useEffect, useRef, useState} from "react";
+import {claim, discordLink, discordLogin, getUserInfo, linkMisskey, login as apiLogin,
+  loginRequest, loginWithMisskey, refresh} from "../api.ts";
 import {useTranslation} from "./Translation.tsx";
 import {Language} from "../components/LanguageButton.tsx";
 
-export type LoginState = "notLoggedIn" | "loginRequested" | "loggedIn"
-
+export type LoginState = "notLoggedIn" | "loginRequested" | "loggedIn";
 export interface AuthUserInfo {
-    id: string;
-    displayName?: string | null;
-    resoniteUserId?: string | null;
-    resoniteUsername?: string | null;
-    discordId?: string | null;
-    misskeyId?: string | null;
-    misskeyAccounts?: {origin: string; externalUserId: string; username: string}[];
+  id: string;
+  displayName?: string | null;
+  avatarDataUrl?: string | null;
+  resoniteUserId?: string | null;
+  resoniteUsername?: string | null;
+  discordId?: string | null;
+  misskeyId?: string | null;
+  registrationPending: boolean;
+  linkingExistingAccount: boolean;
+  misskeyAccounts?: {origin: string; externalUserId: string; username: string}[];
 }
-
 export interface IAppState {
-    version: string;
-    loginState: LoginState;
-    setLoginState: (state: LoginState) => void;
-    userInfo: AuthUserInfo | null;
-
-    userId: string;
-    setUserId: (userId: string) => void;
-    username: string;
-    loaded: boolean;
-
-    loginReq: (userId: string) => void;
-    login: (loginToken: string) => void;
+  version: string;
+  loginState: LoginState;
+  setLoginState: (state: LoginState) => void;
+  userInfo: AuthUserInfo | null;
+  userId: string;
+  setUserId: (userId: string) => void;
+  username: string;
+  loaded: boolean;
+  loginReq: (userId: string) => void;
+  login: (loginToken: string) => void;
 }
-
-export interface IAppProps {
-    children: ReactNode;
-}
-
 const AppStateContext = createContext<IAppState | undefined>(undefined);
+export const AppStateProvider = ({children}: {children: ReactNode}) => {
+  const [loginState, setLoginState] = useState<LoginState>("notLoggedIn");
+  const [userInfo, setUserInfo] = useState<AuthUserInfo | null>(null);
+  const [userId, setUserId] = useState("");
+  const [username, setUsername] = useState("");
+  const [loaded, setLoaded] = useState(false);
+  const started = useRef(false);
+  const {language, setLanguage} = useTranslation();
 
+  useEffect(() => {
+    if (loginState === "notLoggedIn") setUserInfo(null);
+  }, [loginState]);
 
-export const AppStateProvider = ({children}: IAppProps) => {
-    const [loginState, setLoginState] = useState<LoginState>("notLoggedIn")
-    const [userInfo, setUserInfo] = useState<AuthUserInfo | null>(null)
-    const [userId, setUserId] = useState("")
-
-    // deprecated
-    const [username, setUsername] = useState("")
-
-    const [loaded, setLoaded] = useState(false)
-
-    const {language, setLanguage} = useTranslation()
-
-
-    useEffect(() => {
-        switch (loginState) {
-            case "notLoggedIn":
-                setUserInfo(null)
-                break
-            case "loggedIn":
-                getUserInfo().then(res => {
-                    if (res.success) setUserInfo(res.data)
-                })
-                break
-            default:
-                break
-        }
-    }, [loginState]);
-
-
-    const handleLoad = async (res: BasicResponse) => {
-        const urlParams = new URLSearchParams(window.location.search);
-        console.log(urlParams)
-        const code = urlParams.get('code')
-        const iss = urlParams.get('iss')
-        const state = urlParams.get('state')
-        const link = urlParams.get('link')
-        const linkType = urlParams.get('linkType')
-        const lang = urlParams.get('lang')
-        if (lang) {
-            // set lang 2 chars
-            const langStr = lang.substring(0, 2)
-            setLanguage(langStr as Language)
-        }
-
-        if (urlParams.get("userId")) {
-            setUserId(urlParams.get("userId") ?? "")
-        }
-        if (urlParams.get("username")) {
-            setUsername(urlParams.get("username") ?? "")
-        }
-
-        window.history.replaceState({}, document.title, "/");
-        const beforeLink = localStorage.getItem("link")
-        const beforeLinkType = localStorage.getItem("linkType")
-
-        if (res.success) {
-            setLoginState("loggedIn");
-            if (code) {
-                if (iss === "https://misskey.resonite.love" || iss === "https://misskey.grid-space.io") {
-                    linkMisskey(code, state, iss).then(res => {
-                        if (res.success) {
-                            location.reload()
-                        } else {
-                            alert(res.message)
-                        }
-
-                    })
-                    return
-                }
-                const discordLinkRes = await discordLink(code)
-                if (discordLinkRes.success) {
-                    console.log(discordLinkRes.data)
-                    location.reload()
-                } else {
-                    alert(discordLinkRes.message)
-                }
-            } else if (link) {
-                // ログインした状態でリンクを処理
-                // todo: handle link
-                const claimRes = await claim(link)
-
-                if (claimRes.success) {
-                    const token = claimRes.token
-
-                    switch (linkType) {
-                        case "GET":
-                            await fetch(link, {
-                                method: "GET",
-                                headers: {
-                                    "Content-Type": "application/json",
-                                    "Authorization": `Bearer ${token}`
-                                }
-                            })
-                            break
-                        case "POST":
-                            await fetch(link, {
-                                method: "POST",
-                                headers: {
-                                    "Content-Type": "application/json",
-                                    "Authorization": `Bearer ${token}`
-                                }
-                            })
-                            break
-                        case "REDIRECT":
-                            window.location.href = `${link}?RLToken=${token}`
-                            break
-                        default:
-                            await fetch(link, {
-                                method: "GET",
-                                headers: {
-                                    "Content-Type": "application/json",
-                                    "Authorization": `Bearer ${token}`
-                                }
-                            })
-                            break
-                    }
-
-
-                } else {
-                    alert(claimRes.message)
-                }
-            } else if (beforeLink) {
-                // ログインした(いま)状態で、前回のリンクを処理
-                localStorage.removeItem("link")
-                localStorage.removeItem("linkType")
-
-                const claimRes = await claim(beforeLink)
-                if (claimRes.success) {
-                    const token = claimRes.token
-
-                    switch (beforeLinkType) {
-                        case "GET":
-                            await fetch(beforeLink, {
-                                method: "GET",
-                                headers: {
-                                    "Content-Type": "application/json",
-                                    "Authorization": `Bearer ${token}`
-                                }
-                            })
-                            break
-                        case "POST":
-                            await fetch(beforeLink, {
-                                method: "POST",
-                                headers: {
-                                    "Content-Type": "application/json",
-                                    "Authorization": `Bearer ${token}`
-                                }
-                            })
-                            break
-                        case "REDIRECT":
-                            window.location.href = `${beforeLink}?RLToken=${token}`
-                            break
-                        default:
-                            await fetch(beforeLink, {
-                                method: "GET",
-                                headers: {
-                                    "Content-Type": "application/json",
-                                    "Authorization": `Bearer ${token}`
-                                }
-                            })
-                            break
-                    }
-
-                } else {
-                    alert(claimRes.message)
-                }
-            }
-        } else {
-            if (code) {
-                if (iss === "https://misskey.resonite.love" || iss === "https://misskey.grid-space.io") {
-                    loginWithMisskey(code, state, iss).then(res => {
-                        if (res.success) {
-                            location.reload()
-                        } else {
-                            alert(res.message)
-                        }
-
-                    })
-                    return
-                }
-                const discordLoginRes = await discordLogin(code)
-                if (discordLoginRes.success) {
-                    console.log(discordLoginRes.data)
-                    location.reload()
-                } else {
-                    alert(discordLoginRes.message)
-                }
-            }
-
-            if (link) {
-                // alert("ログインしていないので、ログインして処理を続行してください。")
-                localStorage.setItem("link", link)
-                localStorage.setItem("linkType", linkType ?? "GET")
-            }
-        }
-        setLoaded(true)
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    const params = new URLSearchParams(window.location.search);
+    const code = params.get("code");
+    const state = params.get("state");
+    const issuer = params.get("iss");
+    if (params.get("lang")) setLanguage(params.get("lang")!.substring(0, 2) as Language);
+    if (params.get("userId")) setUserId(params.get("userId")!);
+    if (params.get("username")) setUsername(params.get("username")!);
+    if (params.get("link")) {
+      localStorage.setItem("link", params.get("link")!);
+      localStorage.setItem("linkType", params.get("linkType") ?? "GET");
     }
+    window.history.replaceState({}, document.title, "/");
 
-
-    useEffect(() => {
-        refresh().then(res => {
-            // if query has code
-            handleLoad(res)
-        })
-    }, []);
-
-    const loginReq = (userId: string) => {
-        console.log("loginReq", userId)
-        loginRequest(userId, language).then(res => {
-            if (res.success) setLoginState("loginRequested")
-        })
-    }
-
-    const login = (loginToken: string) => {
-        // setLoginState("loggedIn")
-        apiLogin(loginToken).then(res => {
-            if (res.success) {
-                setLoginState("loggedIn")
-                const beforeLink = localStorage.getItem("link")
-                console.log("beforeLink", beforeLink)
-                location.reload()
-            }
-        })
-    }
-
-    const value = useMemo(() => {
-        return {
-            version: "0.0.1",
-            loginState,
-            setLoginState,
-            userInfo,
-            userId,
-            setUserId,
-            username,
-            loaded,
-            loginReq,
-            login
+    async function initialize() {
+      try {
+        const session = await refresh();
+        const profile = session.success ? await getUserInfo() : null;
+        const user: AuthUserInfo | null = profile?.success ? profile.data : null;
+        setUserInfo(user);
+        setLoginState(user ? "loggedIn" : "notLoggedIn");
+        if (code) {
+          const linking = !!user && !user.linkingExistingAccount;
+          const result = issuer === "https://misskey.resonite.love" || issuer === "https://misskey.grid-space.io"
+            ? await (linking ? linkMisskey(code, state, issuer) : loginWithMisskey(code, state, issuer))
+            : issuer === "https://discord.com"
+              ? await (linking ? discordLink(code, state, issuer) : discordLogin(code, state, issuer))
+              : {success: false, message: "認証元を確認できません。ログインをやり直してください。"};
+          if (result.success) { location.reload(); return; }
+          alert(result.message);
         }
-    }, [loginState, userInfo, userId, username, loaded]);
+        const destination = localStorage.getItem("link");
+        if (user && !user.registrationPending && destination && !code) {
+          const result = await claim(destination);
+          if (result.success) {
+            const type = localStorage.getItem("linkType");
+            localStorage.removeItem("link");
+            localStorage.removeItem("linkType");
+            if (type === "REDIRECT") {
+              const url = new URL(destination);
+              url.searchParams.set("RLToken", result.token);
+              location.href = url.href;
+              return;
+            }
+            await fetch(destination, {method: type === "POST" ? "POST" : "GET",
+              headers: {"Content-Type": "application/json", Authorization: "Bearer " + result.token}});
+          } else alert(result.message);
+        }
+      } catch {
+        alert("接続に失敗しました。もう一度お試しください。");
+      } finally { setLoaded(true); }
+    }
+    void initialize();
+  }, [setLanguage]);
 
-    return (
-        <AppStateContext.Provider value={value}>
-            {children}
-        </AppStateContext.Provider>
-    )
-}
-
+  const loginReq = (id: string) => {
+    loginRequest(id, language).then(result => {
+      if (result.success) setLoginState("loginRequested");
+      else alert(result.message);
+    }).catch(() => alert("認証コードを送信できませんでした。"));
+  };
+  const login = (token: string) => {
+    apiLogin(token).then(result => {
+      if (result.success) location.reload();
+      else alert(result.message);
+    }).catch(() => alert("ログインに失敗しました。"));
+  };
+  return <AppStateContext.Provider value={{version: "0.0.1", loginState, setLoginState,
+    userInfo, userId, setUserId, username, loaded, loginReq, login}}>{children}</AppStateContext.Provider>;
+};
 export const useAppState = () => {
-    const context = useContext(AppStateContext)
-    if (context === undefined) {
-        throw new Error('useAppState must be used within a AppStateProvider')
-    }
-    return context
-}
+  const context = useContext(AppStateContext);
+  if (context === undefined) throw new Error("useAppState must be used within an AppStateProvider");
+  return context;
+};

@@ -1,6 +1,6 @@
 import express, {Request} from 'express';
 import cookieParser from 'cookie-parser';
-import {PrismaClient} from '@prisma/client'
+import {PrismaClient, type User} from '@prisma/client'
 import {importPKCS8, jwtVerify, SignJWT} from "jose"
 import cors from 'cors';
 import {Resonite} from 'resonite-client-beta';
@@ -10,27 +10,24 @@ import {createMisskeyRouter, LEGACY_ORIGIN, MISSKEY_ORIGINS} from './misskey.mjs
 import path from 'node:path';
 import {canonicalUser, findIdentityUser, linkedIdentities} from './identity.mjs';
 import {reconcileBank} from './bank.mjs';
+import {createServer} from 'node:http';
+import {localDevelopmentApi, localDevelopmentConfig} from './localDevelopment.mjs';
+import {RegistrationFlow} from './registration.mjs';
+import {createOtherLogins} from './otherLogins.mjs';
+import {createProfileRouter} from './profile.mjs';
 
-config()
-
-type User = {
-  id: string,
-  createdAt: Date,
-  resoniteUsername: string | null,
-  resoniteUserId: string | null,
-  discordId: string | null,
-  misskeyId: string | null,
-}
+if (process.env.LOCAL_DEV_MODE !== '1') config()
+const localDevelopment = localDevelopmentConfig(process.env);
 
 interface RequestWithUser extends Request {
   user?: User
 }
 
-if (!process.env.RESONITE_USERNAME || !process.env.RESONITE_PASSWORD) {
+if (!localDevelopment.enabled && (!process.env.RESONITE_USERNAME || !process.env.RESONITE_PASSWORD)) {
   throw new Error('RESONITE_USERNAME or RESONITE_PASSWORD not set')
 }
 
-if (!process.env.DISCORD_CLIENT_ID || !process.env.DISCORD_CLIENT_SECRET) {
+if (!localDevelopment.enabled && (!process.env.DISCORD_CLIENT_ID || !process.env.DISCORD_CLIENT_SECRET)) {
   throw new Error('DISCORD_CLIENT_ID or DISCORD_CLIENT_SECRET not set')
 }
 
@@ -44,126 +41,68 @@ if (!process.env.PUBLIC_URL) {
 
 
 
-const clientId = process.env.PUBLIC_URL;
-const redirectUri = new URL('/callback', clientId).href;
+const clientId = localDevelopment.enabled ? localDevelopment.clientId : process.env.PUBLIC_URL;
+const redirectUri = new URL('/callback', process.env.PUBLIC_URL).href;
 
 const privateKey = await importPKCS8(process.env.PRIVATE_KEY, "EdDSA")
 
 const resonite = new Resonite()
-await resonite.login({
-  username: process.env.RESONITE_USERNAME,
-  password: process.env.RESONITE_PASSWORD,
-})
+const resoniteEnabled = Boolean(process.env.RESONITE_USERNAME && process.env.RESONITE_PASSWORD);
+const discordEnabled = Boolean(process.env.DISCORD_CLIENT_ID && process.env.DISCORD_CLIENT_SECRET);
+if (resoniteEnabled) {
+  const log = console.log;
+  const error = console.error;
+  // The legacy client logs negotiation credentials; suppress them during local startup.
+  if (localDevelopment.enabled) { console.log = () => {}; console.error = () => {}; }
+  try {
+    await resonite.login({username: process.env.RESONITE_USERNAME!, password: process.env.RESONITE_PASSWORD!});
+  } catch {
+    throw new Error('Could not connect the Resonite authentication client');
+  } finally { console.log = log; console.error = error; }
+  if (localDevelopment.enabled) console.log('Resonite authentication client connected');
+}
 const prisma = new PrismaClient()
 const app = express();
-app.use(express.json());
+const parseJson = express.json();
+app.use((req, res, next) => req.path === '/api/user/avatar' ? next() : parseJson(req, res, next));
 app.use(cookieParser())
 app.use(express.urlencoded({extended: true}));
 app.use(cors())
+if (localDevelopment.enabled) app.use('/api', localDevelopmentApi(localDevelopment.origin, {resonite: resoniteEnabled, discord: discordEnabled}));
 
 if (process.env.NODE_ENV === "production") {
   app.use(express.static('front/dist'))
-} else {
-  createViteDevServer("./front").then(({app: viteApp}) => {
-    app.use(viteApp)
-  })
 }
 
 
-// <認証コード, userID>のマップ
-const tokenMap = new Map<string, string>()
-
-
-const checkTokenMiddleware = async (req: RequestWithUser, res: express.Response, next: express.NextFunction) => {
-  const refreshToken = req.cookies.refresh_token
-
-  if (!refreshToken) {
-    res.status(400).json({
-      success: false,
-      message: "リフレッシュトークンがありません No refresh token"
-    })
-    return
-  }
-
+async function getSessionUser(req: Request): Promise<User | null> {
   try {
-    const {payload} = await jwtVerify(refreshToken, privateKey, {
-      algorithms: ['EdDSA']
-    })
-
-    const userId = payload.id as string
-
-    const long = payload.long as boolean
-
-    if (!long) {
-      res.status(400).json({
-        success: false,
-        message: "リフレッシュトークンではありません Invalid token"
-      })
-      return
-    }
-
-    const user = await canonicalUser(prisma, userId);
-
-    if (!user) {
-      res.status(400).json({
-        success: false,
-        message: "ユーザーが見つかりません User not found"
-      })
-      return
-    }
-
-    req.user = user
-    next()
-
-  } catch {
-    res.clearCookie("refresh_token").status(400).json({
-      success: false,
-      message: "リフレッシュトークンが間違っています"
-    })
-    return
-  }
+    const token = req.cookies?.refresh_token;
+    if (typeof token !== 'string') return null;
+    const {payload} = await jwtVerify(token, privateKey, {algorithms: ['EdDSA']});
+    if (payload.long !== true || typeof payload.id !== 'string') return null;
+    return await canonicalUser(prisma, payload.id);
+  } catch { return null; }
 }
-
-// 未ログイン時 ログインリクエストを受けて認証コードを送る
-app.post('/api/loginRequest', async (req, res) => {
-  const userId = req.body.userId
-  const lang = req.body.lang
-
-
-  // tokenを作る
-  const token = Math.floor(Math.random() * 1000000).toString().padStart(6, "0")
-
-  tokenMap.set(token, userId)
-
-  await resonite.addContact({targetUserId: userId})
-
-  let message = `認証コードは${token}です`
-  switch (lang) {
-    case "en":
-      message = `Your authentication code is ${token}`
-      break
-    case "ko":
-      message = `인증 코드는 ${token}입니다`
-      break
-  }
-
-  // Resoniteに認証コードを送る
-  await resonite.sendTextMessage({
-    message: message,
-    targetUserId: userId
-  })
-
-  await resonite.sendTextMessage({
-    message: `${token}`,
-    targetUserId: userId
-  })
-
-  // フロントにリクエストの成功を返す
-  res.json({
-    success: true,
-    message: "認証コードを入力してください Please enter the authentication code"
-  })
-})
+const reconcileAccounts = localDevelopment.enabled ? async () => {} : reconcileBank;
+const registration = new RegistrationFlow({prisma, origin: process.env.PUBLIC_URL, getSession: getSessionUser, reconcileBank: reconcileAccounts});
+const checkTokenMiddleware = async (req: RequestWithUser, res: express.Response, next: express.NextFunction) => {
+  const user = await getSessionUser(req);
+  if (!user) return res.status(401).json({success: false, message: 'ログインしてください。'});
+  req.user = user;
+  next();
+};
+app.use('/api', createProfileRouter({prisma, origin: process.env.PUBLIC_URL, getSession: getSessionUser}));
+app.post('/api/registration/start', checkTokenMiddleware, registration.start);
+app.post('/api/registration/complete', checkTokenMiddleware, registration.complete);
+app.post('/api/registration/cancel', checkTokenMiddleware, (req, res) => {
+  if (req.headers.origin && req.headers.origin !== new URL(process.env.PUBLIC_URL!).origin) return res.sendStatus(403);
+  registration.cancel(req, res);
+  return res.json({success: true});
+});
+app.use('/api', createOtherLogins({prisma, origin: process.env.PUBLIC_URL, registration,
+  getSession: getSessionUser, generateLongToken, resonite,
+  discord: {clientId: process.env.DISCORD_CLIENT_ID ?? '', clientSecret: process.env.DISCORD_CLIENT_SECRET ?? ''}}));
 
 app.get("/api/publickey", (_, res) => {
   res.json({
@@ -171,64 +110,6 @@ app.get("/api/publickey", (_, res) => {
     key: process.env.PUBLIC_KEY,
     alg: "EdDSA"
   })
-})
-
-app.post('/api/login', async (req, res) => {
-  const token = req.body.token
-  const userId = tokenMap.get(token)
-
-  if (userId) {
-    let user = await prisma.user.findUnique({
-      where: {
-        resoniteUserId: userId
-      }
-    })
-
-    if (!user) {
-      user = await prisma.user.create({
-        data: {
-          resoniteUserId: userId,
-        }
-      })
-
-      await prisma.log.create({
-        data: {
-          user: {
-            connect: {
-              id: user.id
-            }
-          },
-          type: "createUser",
-          data: {}
-        }
-      })
-    } else {
-      await prisma.log.create({
-        data: {
-          user: {
-            connect: {
-              id: user.id
-            }
-          },
-          type: "login",
-          data: {}
-        }
-      })
-    }
-
-    const jwt = await generateLongToken(user)
-
-    return res.cookie("refresh_token", jwt, {
-      httpOnly: true,
-    }).json({
-      success: true
-    })
-  } else {
-    return res.json({
-      success: false,
-      message: "認証コードが間違っています Invalid token"
-    })
-  }
 })
 
 app.post('/api/refresh', checkTokenMiddleware, async (req: RequestWithUser, res) => {
@@ -277,6 +158,8 @@ app.get("/api/claim", checkTokenMiddleware, async (req: RequestWithUser, res) =>
     return
   }
 
+  if (user.registrationPending) return res.status(409).json({success: false, message: '先にKokoAuthの登録を完了してください。'});
+
   await prisma.log.create({
     data: {
       user: {
@@ -298,7 +181,8 @@ app.get("/api/claim", checkTokenMiddleware, async (req: RequestWithUser, res) =>
   return
 })
 
-app.post("/api/logout", async (_, res) => {
+app.post("/api/logout", async (req, res) => {
+  registration.cancel(req, res);
   res.clearCookie("refresh_token").json({
     success: true,
   })
@@ -308,7 +192,9 @@ app.post("/api/logout", async (_, res) => {
 app.get("/api/user", checkTokenMiddleware, async (req: RequestWithUser, res) => {
   const user = req.user!
   const misskeyAccounts = await prisma.misskeyAccount.findMany({where: {userId: user.id}, select: {origin: true, externalUserId: true, username: true}});
-  return res.json({success: true, data: {...user, misskeyAccounts}})
+  const avatar = await prisma.userAvatar.findUnique({where: {userId: user.id}, select: {dataUrl: true}});
+  return res.set('Cache-Control', 'private, no-store').json({success: true, data: {...user, misskeyAccounts,
+    avatarDataUrl: avatar?.dataUrl ?? null, linkingExistingAccount: registration.isLinking(req, user)}})
 })
 
 app.get("/api/user/search", async (req, res) => {
@@ -326,166 +212,8 @@ app.get("/api/user/search", async (req, res) => {
   return res.json({success: true, data: user});
 });
 
-app.get("/api/oauth/discord", async (_, res) => {
-  const url = `https://discord.com/api/oauth2/authorize?client_id=${process.env.DISCORD_CLIENT_ID}&response_type=code&scope=identify&redirect_uri=`
-
-  return res.json({
-    success: true,
-    url: url
-  })
-})
-
-app.post("/api/oauth/discord", async (req, res) => {
-  const code = req.body.code as string
-  const redirectUri = req.body.redirectUri as string
-
-  if (!code) {
-    return res.json({
-      success: false,
-      message: "codeがありません"
-    })
-  }
-
-  const id = await getDiscordUserId(code, redirectUri)
-
-  const user = await prisma.user.findUnique({
-    where: {
-      discordId: id,
-    }
-  })
-
-  if (!user) {
-    res.json({
-      success: false,
-      message: "Discordと連携されていません"
-    })
-    return
-  }
-
-  await prisma.log.create({
-    data: {
-      user: {
-        connect: {
-          id: user.id
-        }
-      },
-      type: "loginWithDiscord",
-      data: {discordId: id}
-    }
-  })
-
-  const jwt = await generateLongToken(user)
-
-  res.cookie("refresh_token", jwt, {
-    httpOnly: true,
-  }).json({
-    success: true
-  })
-})
-
-app.delete("/api/oauth/discord", checkTokenMiddleware, async (req: RequestWithUser, res) => {
-
-  const user = req.user
-  if (!user) {
-    res.status(500).json({
-      success: false,
-      message: "ユーザーが見つかりません"
-    })
-    return
-  }
-
-  await prisma.user.update({
-    where: {
-      id: user.id
-    },
-    data: {
-      discordId: null
-    }
-  })
-
-  await prisma.log.create({
-    data: {
-      user: {
-        connect: {
-          id: user.id
-        }
-      },
-      type: "unlinkDiscord",
-      data: {discordId: user.discordId}
-    }
-  })
-
-  res.json({
-    success: true
-  })
-  return
-})
-
-
-app.post("/api/oauth/discord/link", checkTokenMiddleware, async (req: RequestWithUser, res) => {
-  const code = req.body.code as string
-  const redirectUri = req.body.redirectUri as string
-
-  if (!code) {
-    return res.json({
-      success: false,
-      message: "codeがありません"
-    })
-  }
-
-  const user = req.user
-  if (!user) {
-    res.status(500).json({
-      success: false,
-      message: "ユーザーが見つかりません"
-    })
-    return
-  }
-
-  const id = await getDiscordUserId(code, redirectUri)
-
-  const tmpUser = await prisma.user.findUnique({
-    where: {
-      discordId: id,
-    }
-  })
-
-  if (tmpUser) {
-    res.json({
-      success: false,
-      message: "既にDiscordと連携されています"
-    })
-    return
-  }
-
-  await prisma.user.update({
-    where: {
-      id: user.id
-    },
-    data: {
-      discordId: id
-    }
-  })
-
-  await prisma.log.create({
-    data: {
-      user: {
-        connect: {
-          id: user.id
-        }
-      },
-      type: "linkDiscord",
-      data: {}
-    }
-  })
-
-  res.json({
-    success: true
-  })
-  return
-})
-
-app.use('/api/oauth/misskey', createMisskeyRouter({prisma, clientId, redirectUri, checkToken: checkTokenMiddleware, generateLongToken, reconcileBank}));
+app.use('/api/oauth/misskey', createMisskeyRouter({prisma, clientId, redirectUri, checkToken: checkTokenMiddleware, generateLongToken,
+  reconcileBank: reconcileAccounts, registration}));
 
 const userSearchCache: Record<string, any> = {}
 app.get("/api/proxy/resonite/users", async (req, res) => {
@@ -540,11 +268,18 @@ app.get("/api/proxy/resonite/users/:userId", async (req, res) => {
   return res.json(data)
 })
 
-app.get('/callback', (_, res) => res.sendFile(path.resolve('front/dist/index.html')));
+if (process.env.NODE_ENV === 'production') app.get('/callback', (_, res) => res.sendFile(path.resolve('front/dist/index.html')));
 app.get('/healthz', (_, res) => res.json({ok: true}));
 
-app.listen(3000, () => {
-  console.log('Server is running');
+const server = createServer(app);
+if (process.env.NODE_ENV !== 'production') {
+  const {app: viteApp, vite} = await createViteDevServer('./front', server);
+  app.use(viteApp);
+  server.on('close', () => { void vite.close(); });
+}
+const port = Number(process.env.PORT ?? 3000);
+server.listen(port, localDevelopment.enabled ? '127.0.0.1' : undefined, () => {
+  console.log(`Server is running on ${localDevelopment.enabled ? 'http://127.0.0.1:' : 'port '}${port}`);
 })
 
 async function generateLongToken(user: User) {
@@ -569,36 +304,6 @@ const generateShortToken = async (user: User, link: string = "NO_CONTAIN_LINK") 
     .setAudience(aud)
     .setExpirationTime('60s')
     .sign(privateKey)
-}
-
-const getDiscordUserId = async (code: string, redirectUri: string) => {
-  const clientId = process.env.DISCORD_CLIENT_ID as string
-  const clientSecret = process.env.DISCORD_CLIENT_SECRET as string
-
-
-  const result = await fetch('https://discord.com/api/oauth2/token', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/x-www-form-urlencoded',
-    },
-    body: new URLSearchParams({
-      client_id: clientId,
-      client_secret: clientSecret,
-      grant_type: 'authorization_code',
-      code,
-      redirect_uri: redirectUri
-    }),
-  });
-  const discordAuthResult = await result.json();
-  const {access_token} = discordAuthResult;
-  // get discord userId
-  const discordUser = await fetch('https://discord.com/api/users/@me', {
-    headers: {
-      Authorization: `Bearer ${access_token}`,
-    },
-  });
-  const {id} = await discordUser.json();
-  return id.toString()
 }
 
 // catch unhandledRejection

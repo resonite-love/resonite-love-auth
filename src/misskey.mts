@@ -2,10 +2,11 @@ import {randomBytes, createHash} from 'node:crypto';
 import {Router, Request, RequestHandler} from 'express';
 import type {PrismaClient, User} from '@prisma/client';
 
-import {MISSKEY_ORIGINS, LEGACY_ORIGIN, linkedIdentities, reconcileIdentity, type BankIdentity} from './identity.mjs';
+import {MISSKEY_ORIGINS, LEGACY_ORIGIN, linkedIdentities, reconcileIdentity, findIdentityUser, type BankIdentity} from './identity.mjs';
+import {authenticationError, type RegistrationFlow} from './registration.mjs';
 export {MISSKEY_ORIGINS, LEGACY_ORIGIN} from './identity.mjs';
 type AuthRequest = Request & {user?: User};
-type Attempt = {origin: string; verifier: string; userId?: string; expires: number};
+type Attempt = {origin: string; verifier: string; userId?: string; expires: number; registrationToken?: string};
 
 export function createMisskeyRouter(options: {
   prisma: PrismaClient;
@@ -15,11 +16,12 @@ export function createMisskeyRouter(options: {
   generateLongToken: (user: User) => Promise<string>;
   fetch?: typeof fetch;
   reconcileBank?: (identity: BankIdentity) => Promise<void>;
+  registration?: RegistrationFlow;
 }) {
   const router = Router();
   const attempts = new Map<string, Attempt>();
   const request = options.fetch ?? fetch;
-  const secure = options.clientId.startsWith('https:');
+  const secure = new URL(options.redirectUri).protocol === 'https:';
   const cookie = {httpOnly: true, secure, sameSite: 'lax' as const, path: '/'};
   const withAuth: RequestHandler = (req, res, next) => options.checkToken(req, res, next);
 
@@ -33,7 +35,8 @@ export function createMisskeyRouter(options: {
     if (attempts.size >= 1000) return res.status(429).json({success: false, message: 'Please try again later'});
     const state = randomBytes(32).toString('base64url');
     const verifier = randomBytes(32).toString('base64url');
-    attempts.set(state, {origin, verifier, userId: req.query.mode === 'link' ? req.user?.id : undefined, expires: Date.now() + 300_000});
+    attempts.set(state, {origin, verifier, userId: req.query.mode === 'link' ? req.user?.id : undefined, expires: Date.now() + 300_000,
+      registrationToken: options.registration?.context(req)});
     const url = new URL('/oauth/authorize', origin);
     url.search = new URLSearchParams({client_id: options.clientId, redirect_uri: options.redirectUri, response_type: 'code', scope: 'read:account', state,
       code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256'}).toString();
@@ -52,6 +55,7 @@ export function createMisskeyRouter(options: {
       return res.status(403).json({success: false, message: 'Account changed during authorization'});
     }
     try {
+      await options.registration?.verify(req, attempt.registrationToken);
       const tokenRes = await request(new URL('/oauth/token', attempt.origin), {
         method: 'POST', headers: {'Content-Type': 'application/x-www-form-urlencoded'}, signal: AbortSignal.timeout(15_000),
         body: new URLSearchParams({grant_type: 'authorization_code', code, client_id: options.clientId, redirect_uri: options.redirectUri, code_verifier: attempt.verifier}),
@@ -69,11 +73,20 @@ export function createMisskeyRouter(options: {
       const username = identity.username;
       const displayName = typeof identity.name === 'string' && identity.name ? identity.name : username;
       const identities = await linkedIdentities({origin: attempt.origin, userId: externalUserId, username}, request);
-      const user = await reconcileIdentity(options.prisma, identities, displayName, options.reconcileBank ?? (async () => { throw new Error('Bank reconciliation unavailable'); }), attempt.userId);
+      let user: User;
+      if (attempt.registrationToken && options.registration) {
+        const existing = await findIdentityUser(options.prisma, identities);
+        if (!existing) throw new Error('EXISTING_ACCOUNT_NOT_FOUND');
+        user = await options.registration.finish(req, res, existing, identities);
+      } else {
+        user = await reconcileIdentity(options.prisma, identities, displayName, options.reconcileBank ?? (async () => { throw new Error('Bank reconciliation unavailable'); }), attempt.userId);
+      }
       await options.prisma.log.create({data: {userId: user.id, type: attempt.userId ? 'linkMisskey' : 'loginWithMisskey', data: {origin: attempt.origin, externalUserId}}});
       const jwt = await options.generateLongToken(user);
-      return res.cookie('refresh_token', jwt, cookie).json({success: true});
+      return res.cookie('refresh_token', jwt, cookie).json({success: true, registrationPending: user.registrationPending});
     } catch (error) {
+      if (error instanceof Error && error.message === 'EXISTING_ACCOUNT_NOT_FOUND') return res.status(409).json({success: false, message: 'このログイン方法では既存アカウントが見つかりません。以前使っていた方法でログインしてください。'});
+      if (options.registration) return authenticationError(res, error);
       if (error instanceof Error && error.message === 'BANK_ACCOUNT_CONFLICT') return res.status(409).json({success: false, message: '連携先の情報を自動で統合できません。運営に確認してください。'});
       if (error instanceof Error && error.message === 'IDENTITY_ALREADY_LINKED') return res.status(409).json({success: false, message: 'このアカウントには別の連携があります。元のResoAuthアカウントでログインしてから追加してください。'});
       return res.status(502).json({success: false, message: 'Misskeyとの連携に失敗しました。もう一度ログインしてください。'});

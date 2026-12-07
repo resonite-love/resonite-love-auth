@@ -1,6 +1,7 @@
 node_modules
 build
 .env
+.env.development.local
 db
 private.pem
 public.pem

@@ -19,9 +19,18 @@ model User {
   discordId        String?  @unique
   misskeyId        String?  @unique
   displayName      String?
+  registrationPending Boolean @default(false)
   misskeyAccounts  MisskeyAccount[]
   logs             Log[]
   aliases          UserAlias[]
+  avatar           UserAvatar?
+}
+
+model UserAvatar {
+  userId    String   @id
+  dataUrl   String   @db.Text
+  updatedAt DateTime @default(now()) @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 model UserAlias {

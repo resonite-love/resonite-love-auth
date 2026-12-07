@@ -28,10 +28,10 @@ export const UserSearch = ({setUserId, defaultUserId} : UserSearchProps) => {
     if (defaultUserId) {
       getResoniteUserByUserId(defaultUserId).then((res) => {
         setValue(res)
-        setUserId && setUserId(res.id)
+        setUserId?.(res.id)
       })
     }
-  }, [defaultUserId])
+  }, [defaultUserId, setUserId])
 
 
   useEffect(() => {
@@ -52,13 +52,13 @@ export const UserSearch = ({setUserId, defaultUserId} : UserSearchProps) => {
     return () => {
       active = false;
     };
-  }, [value, inputValue, fetch]);
+  }, [value, inputValue]);
 
   useEffect(() => {
     if (value) {
-      setUserId && setUserId(value.id)
+      setUserId?.(value.id)
     }
-  }, [value]);
+  }, [value, setUserId]);
 
   return (
     <Autocomplete
@@ -74,9 +74,10 @@ export const UserSearch = ({setUserId, defaultUserId} : UserSearchProps) => {
       popupIcon={null}
       value={value}
       noOptionsText={t.noUserFound}
-      onChange={(event: any, newValue: ResoniteUser | null) => {
+      onChange={(_event, newValue: ResoniteUser | null) => {
         setOptions(newValue ? [newValue, ...options] : options);
         setValue(newValue);
+        if (!newValue) setUserId?.('');
       }}
       isOptionEqualToValue={(option, newValue) => {
         return option.id === newValue.id;

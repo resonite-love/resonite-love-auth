@@ -1,4 +1,5 @@
 import {Prisma, PrismaClient, User} from '@prisma/client';
+import {moveUserAvatar} from './avatar.mjs';
 
 export const MISSKEY_ORIGINS = ['https://misskey.resonite.love', 'https://misskey.grid-space.io'] as const;
 export const LEGACY_ORIGIN = MISSKEY_ORIGINS[0];
@@ -76,7 +77,7 @@ export async function reconcileIdentity(prisma: PrismaClient, identities: Identi
   const values = Object.fromEntries(fields.map(field => [field, owners.find(owner => owner[field])?.[field] ?? null])) as Pick<User, typeof fields[number]>;
   // The bank checks balances and records old wallet IDs before Auth retires duplicate identities.
   if (target && authUserIds.length > 1) await reconcileBank({id: target.id, authUserIds, resoniteUserId: values.resoniteUserId, displayName});
-    let owner = target ? await tx.user.findUniqueOrThrow({where: {id: target.id}}) : await tx.user.create({data: {displayName}});
+    let owner = target ? await tx.user.findUniqueOrThrow({where: {id: target.id}}) : await tx.user.create({data: {displayName, registrationPending: true}});
     for (const source of owners.filter(user => user.id !== owner.id)) {
       const fresh = await tx.user.findUniqueOrThrow({where: {id: source.id}});
       for (const field of fields) if (fresh[field] !== source[field]) throw new Error('IDENTITY_ALREADY_LINKED');
@@ -85,6 +86,7 @@ export async function reconcileIdentity(prisma: PrismaClient, identities: Identi
       await tx.log.updateMany({where: {userId: source.id}, data: {userId: owner.id}});
       await tx.userAlias.updateMany({where: {userId: source.id}, data: {userId: owner.id}});
       await tx.userAlias.upsert({where: {id: source.id}, create: {id: source.id, userId: owner.id}, update: {userId: owner.id}});
+      await moveUserAvatar(tx, source.id, owner.id);
       await tx.user.delete({where: {id: source.id}});
     }
     owner = await tx.user.update({where: {id: owner.id}, data: {...values, displayName: owner.displayName ?? displayName, ...(legacy ? {misskeyId: legacy.userId} : {})}});

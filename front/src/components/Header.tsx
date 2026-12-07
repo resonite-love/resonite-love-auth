@@ -1,6 +1,7 @@
 import {AppBar, Toolbar, Typography} from "@mui/material";
 import {LanguageButton} from "./LanguageButton.tsx";
 import {useTranslation} from "../contexts/Translation.tsx";
+import {headerName} from '../config.ts';
 
 
 export const Header = () => {
@@ -10,7 +11,7 @@ export const Header = () => {
         <AppBar position="static" color={"inherit"} elevation={1}>
             <Toolbar variant="dense">
                 <Typography variant="h6" color="inherit" component="div" sx={{flexGrow: 1}}>
-                    Resonite.Love
+                    {headerName}
                 </Typography>
                 <LanguageButton language={language} setLanguage={setLanguage} />
             </Toolbar>
