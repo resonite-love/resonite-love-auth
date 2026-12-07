@@ -18,7 +18,38 @@ model User {
   resoniteUsername String?  @unique
   discordId        String?  @unique
   misskeyId        String?  @unique
+  displayName      String?
+  registrationPending Boolean @default(false)
+  misskeyAccounts  MisskeyAccount[]
   logs             Log[]
+  aliases          UserAlias[]
+  avatar           UserAvatar?
+}
+
+model UserAvatar {
+  userId    String   @id
+  dataUrl   String   @db.Text
+  updatedAt DateTime @default(now()) @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model UserAlias {
+  id String @id
+  userId String
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([userId])
+}
+
+model MisskeyAccount {
+  id             String @id @default(uuid())
+  origin         String
+  externalUserId String
+  username       String
+  userId         String
+  user           User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([origin, externalUserId])
+  @@unique([userId, origin])
 }
 
 model Log {

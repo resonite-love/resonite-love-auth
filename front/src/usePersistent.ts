@@ -1,12 +1,10 @@
 import { useCallback, useState } from 'react'
-function parseJsonSafely(input: string): any {
-    let parsed: any = null
+function parseJsonSafely<T>(input: string): T | undefined {
     try {
-        parsed = JSON.parse(input)
-    } catch (e) {
-        // Do nothing ;)
+        return JSON.parse(input) as T
+    } catch {
+        return undefined
     }
-    return parsed
 }
 
 export function usePersistent<T>(key: string, init: T): [value: T, update: (newValue: T) => void] {
@@ -14,7 +12,7 @@ export function usePersistent<T>(key: string, init: T): [value: T, update: (newV
         (() => {
             const cached = localStorage.getItem(key)
             if (cached) {
-                return parseJsonSafely(cached) ?? init
+                return parseJsonSafely<T>(cached) ?? init
             } else {
                 localStorage.setItem(key, JSON.stringify(init))
                 return init
@@ -25,7 +23,7 @@ export function usePersistent<T>(key: string, init: T): [value: T, update: (newV
     const update = useCallback((newValue: T): void => {
         setValue(newValue)
         localStorage.setItem(key, JSON.stringify(newValue))
-    }, [])
+    }, [key])
 
     return [value, update]
 }

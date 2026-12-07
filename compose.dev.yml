@@ -1,0 +1,19 @@
+name: kokoauth-local-dev
+services:
+  db:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: kokoauth_dev
+      POSTGRES_PASSWORD: kokoauth-dev-only
+      POSTGRES_DB: kokoauth_dev
+    ports:
+      - "127.0.0.1:55434:5432"
+    volumes:
+      - kokoauth_dev_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kokoauth_dev -d kokoauth_dev"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+volumes:
+  kokoauth_dev_data:

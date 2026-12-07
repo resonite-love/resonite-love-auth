@@ -2,8 +2,9 @@ import express from 'express'
 import path from 'path'
 import { createServer } from 'vite'
 import fs from 'fs'
+import type {Server} from 'node:http'
 
-export const createViteDevServer = async (cwd = path.resolve('../', 'bacon-front-vite')) => {
+export const createViteDevServer = async (cwd = path.resolve('../', 'bacon-front-vite'), server?: Server) => {
   if (!fs.existsSync(cwd)) throw new Error(`No such directory: ${cwd}`)
   const app = express.Router()
 
@@ -11,7 +12,9 @@ export const createViteDevServer = async (cwd = path.resolve('../', 'bacon-front
     root: cwd,
     logLevel: 'info',
     server: {
+      host: '127.0.0.1',
       middlewareMode: true,
+      hmr: server ? {server} : undefined,
       watch: {
         usePolling: true,
         interval: 100,
@@ -32,7 +35,7 @@ export const createViteDevServer = async (cwd = path.resolve('../', 'bacon-front
         .end(await vite.transformIndexHtml(url, html))
     } catch (e) {
       if (e instanceof Error) {
-        vite && vite.ssrFixStacktrace(e)
+        vite.ssrFixStacktrace(e)
         console.log(e.stack)
         res.status(500).end(e.stack)
       }

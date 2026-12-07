@@ -1,0 +1,17 @@
+{
+  "name": "resonite-client-beta",
+  "version": "0.1.0",
+  "description": "A simple client that uses the Resonite API",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "keywords": [
+    "resonite"
+  ],
+  "author": "rhenium",
+  "license": "MIT",
+  "dependencies": {
+    "@microsoft/signalr": "^6.0.10",
+    "axios": "^1.1.3",
+    "uuid": "^11.1.1"
+  }
+}

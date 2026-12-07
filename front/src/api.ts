@@ -1,4 +1,4 @@
-export const loginRequest = async (userId: string, lang: string) => {
+export const loginRequest = async (userId: string, lang: string, mode: "login" | "link" = "login") => {
 
   if (!userId) return {success: false, message: "userId is empty"}
   const res = await fetch("/api/loginRequest", {
@@ -6,7 +6,7 @@ export const loginRequest = async (userId: string, lang: string) => {
     headers: {
       'Content-Type': 'application/json'
     },
-    body: JSON.stringify({userId: userId, lang})
+    body: JSON.stringify({userId: userId, lang, mode})
   })
 
   return await res.json()
@@ -78,8 +78,8 @@ export const getUserInfo = async () => {
   return await res.json()
 }
 
-export const discordOAuth = async () => {
-  const res = await fetch("/api/oauth/discord", {
+export const discordOAuth = async (mode: "login" | "link" = "login") => {
+  const res = await fetch("/api/oauth/discord?mode=" + mode, {
     headers: {
       'Content-Type': 'application/json'
     },
@@ -87,17 +87,18 @@ export const discordOAuth = async () => {
 
   const result = await res.json()
   if (result.success) {
-    window.location.href = result.url + window.location
+    window.location.href = result.url
   }
+  return result;
 }
 
-export const discordLink = async (code: string) => {
+export const discordLink = async (code: string, state: string | null, iss: string | null) => {
   const res = await fetch("/api/oauth/discord/link", {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json'
     },
-    body: JSON.stringify({code: code, redirectUri: window.location.origin + "/"})
+    body: JSON.stringify({code, state, iss})
   })
 
   return await res.json()
@@ -114,20 +115,20 @@ export const discordUnlink = async () => {
   return await res.json()
 }
 
-export const discordLogin = async (code: string) => {
+export const discordLogin = async (code: string, state: string | null, iss: string | null) => {
   const res = await fetch("/api/oauth/discord", {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json'
     },
-    body: JSON.stringify({code: code, redirectUri: window.location.origin + "/"})
+    body: JSON.stringify({code, state, iss})
   })
 
   return await res.json()
 }
 
-export const claimMisskeyLink = async () => {
-  const res = await fetch("/api/oauth/misskey/claimAuthLink", {
+export const claimMisskeyLink = async (origin = "https://misskey.resonite.love", mode: "login" | "link" = "login") => {
+  const res = await fetch(`/api/oauth/misskey/claimAuthLink?origin=${encodeURIComponent(origin)}&mode=${mode}`, {
     headers: {
       'Content-Type': 'application/json'
     },
@@ -136,20 +137,20 @@ export const claimMisskeyLink = async () => {
   return await res.json()
 }
 
-export const linkMisskey = async (code: string) => {
+export const linkMisskey = async (code: string, state: string | null, iss: string | null) => {
   const res = await fetch("/api/oauth/misskey/link", {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json'
     },
-    body: JSON.stringify({code: code})
+    body: JSON.stringify({code, state, iss})
   })
 
   return await res.json()
 }
 
-export const unlinkMisskey = async () => {
-  const res = await fetch("/api/oauth/misskey", {
+export const unlinkMisskey = async (origin = "https://misskey.resonite.love") => {
+  const res = await fetch(`/api/oauth/misskey?origin=${encodeURIComponent(origin)}`, {
     method: 'DELETE',
     headers: {
       'Content-Type': 'application/json'
@@ -159,13 +160,13 @@ export const unlinkMisskey = async () => {
   return await res.json()
 }
 
-export const loginWithMisskey = async (code: string) => {
+export const loginWithMisskey = async (code: string, state: string | null, iss: string | null) => {
   const res = await fetch("/api/oauth/misskey", {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json'
     },
-    body: JSON.stringify({code: code})
+    body: JSON.stringify({code, state, iss})
   })
 
   return await res.json()
@@ -190,3 +191,27 @@ export const searchResoniteUser = async (query: string) => {
 
   return await res.json()
 }
+export const registrationAction = async (action: "start" | "complete" | "cancel") => {
+  const response = await fetch("/api/registration/" + action, {method: "POST", headers: {"Content-Type": "application/json"}, body: "{}"});
+  return await response.json();
+};
+
+export const unlinkResonite = async () => {
+  const response = await fetch('/api/oauth/resonite', {method: 'DELETE'});
+  return await response.json();
+};
+export const updateDisplayName = async (displayName: string) => {
+  const response = await fetch('/api/user', {method: 'PATCH',
+    headers: {'Content-Type': 'application/json'}, body: JSON.stringify({displayName})});
+  return await response.json();
+};
+
+export const saveAvatar = async (dataUrl: string) => {
+  const response = await fetch('/api/user/avatar', {method: 'PUT',
+    headers: {'Content-Type': 'application/json'}, body: JSON.stringify({dataUrl})});
+  return await response.json();
+};
+export const deleteAvatar = async () => {
+  const response = await fetch('/api/user/avatar', {method: 'DELETE'});
+  return await response.json();
+};
