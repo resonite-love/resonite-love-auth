@@ -16,6 +16,7 @@ test('Misskey OAuth identity integration with PostgreSQL', async t => {
   let currentUser;
   let upstreamId = 'same-local-id';
   let upstreamStatus = 200;
+  let linkedPair = null;
   const exchanges = [];
   const app = express();
   app.use(express.json(), cookieParser());
@@ -25,7 +26,7 @@ test('Misskey OAuth identity integration with PostgreSQL', async t => {
     generateLongToken: async user => `test-session-${user.id}`,
     fetch: async (url, options) => {
       url = new URL(url);
-      if (url.pathname === '/api/gridspace/identity') return Response.json({linked: false, available: true, identities: []});
+      if (url.pathname === '/api/gridspace/identity') return Response.json({linked: linkedPair !== null, available: true, identities: linkedPair ?? []});
       if (url.pathname === '/oauth/token') {
         exchanges.push(new URLSearchParams(options.body));
         return Response.json({access_token: 'test-upstream-token'}, {status: upstreamStatus});
@@ -86,6 +87,28 @@ test('Misskey OAuth identity integration with PostgreSQL', async t => {
     await t.test('blocks removing the last login method', async () => {
       currentUser = await prisma.user.findFirstOrThrow({where: {resoniteUserId: null, misskeyAccounts: {some: {origin: grid}}}});
       assert.equal((await fetch(`${base}?origin=${encodeURIComponent(grid)}`, {method: 'DELETE'})).status, 409);
+    });
+    await t.test('GridSpace login automatically signs in to the previous Resonite OAuth account', async () => {
+      currentUser = undefined;
+      upstreamId = 'gridAutoUser';
+      const old = await prisma.user.create({data: {resoniteUserId: 'U-auto-existing', misskeyId: 'oldAutoUser'}});
+      linkedPair = [{origin: LEGACY_ORIGIN, userId: 'oldAutoUser', username: 'different-old-name'},
+        {origin: grid, userId: upstreamId, username: 'test-user'}];
+      try {
+        const before = await prisma.user.count();
+        const response = await finish(await begin(grid, 'login'));
+        assert.equal(response.status, 200);
+        assert.match(response.headers.get('set-cookie'), new RegExp(`refresh_token=test-session-${old.id}`));
+        assert.equal(await prisma.user.count(), before);
+        for (const identity of linkedPair) {
+          const linked = await prisma.misskeyAccount.findUniqueOrThrow({where: {origin_externalUserId: {origin: identity.origin, externalUserId: identity.userId}}});
+          assert.equal(linked.userId, old.id);
+        }
+        upstreamId = 'oldAutoUser';
+        const reverse = await finish(await begin(LEGACY_ORIGIN, 'login'));
+        assert.equal(reverse.status, 200);
+        assert.match(reverse.headers.get('set-cookie'), new RegExp(`refresh_token=test-session-${old.id}`));
+      } finally { linkedPair = null; }
     });
     await t.test('does not create an account after upstream failure', async () => {
       currentUser = undefined;

@@ -126,7 +126,7 @@ function App() {
                     if (res.success) location.href = res.url;
                   });
                 }}>ぐりすぺでログイン・登録</Button>
-                <Typography variant="caption">Resoniteアカウントは不要です。既存の口座は、以前の方法でログインしてからぐりすぺを連携すると引き継げます。</Typography>
+                <Typography variant="caption">Resoniteアカウントは不要です。れぞらぶと連携済みのぐりすぺアカウントなら、同じResoAuthアカウントを使えます。</Typography>
 
               </Box>
             </Box>

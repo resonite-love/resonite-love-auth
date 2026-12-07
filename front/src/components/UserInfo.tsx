@@ -58,7 +58,7 @@ export const UserInfo = () => {
           <Card>
             <CardContent>
               <Typography variant="h5">{userInfo.displayName || "Resonite.Love Auth"}</Typography>
-              {!resontieUserInfo && <Typography>Resonite未連携でも銀行を利用できます。</Typography>}
+              {!userInfo.resoniteUserId && <Typography>Resoniteアカウントは未連携です。</Typography>}
               {resontieUserInfo && <Box sx={{display: "flex", flexDirection:"column", gap: 2}}>
                 <Box sx={{display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 1}}>
                   <Avatar sx={{

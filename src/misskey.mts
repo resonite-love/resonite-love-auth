@@ -74,8 +74,8 @@ export function createMisskeyRouter(options: {
       const jwt = await options.generateLongToken(user);
       return res.cookie('refresh_token', jwt, cookie).json({success: true});
     } catch (error) {
-      if (error instanceof Error && error.message === 'BANK_ACCOUNT_CONFLICT') return res.status(409).json({success: false, message: '複数の口座に残高があるため、自動で統合できません。運営に確認してください。'});
-      if (error instanceof Error && error.message === 'IDENTITY_ALREADY_LINKED') return res.status(409).json({success: false, message: 'このアカウントは既に別の連携があります。既存口座を使う場合は、元のAuthアカウントでログインしてから追加してください。'});
+      if (error instanceof Error && error.message === 'BANK_ACCOUNT_CONFLICT') return res.status(409).json({success: false, message: '連携先の情報を自動で統合できません。運営に確認してください。'});
+      if (error instanceof Error && error.message === 'IDENTITY_ALREADY_LINKED') return res.status(409).json({success: false, message: 'このアカウントには別の連携があります。元のResoAuthアカウントでログインしてから追加してください。'});
       return res.status(502).json({success: false, message: 'Misskeyとの連携に失敗しました。もう一度ログインしてください。'});
     }
   };
