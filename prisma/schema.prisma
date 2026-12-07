@@ -18,7 +18,21 @@ model User {
   resoniteUsername String?  @unique
   discordId        String?  @unique
   misskeyId        String?  @unique
+  displayName      String?
+  misskeyAccounts  MisskeyAccount[]
   logs             Log[]
+}
+
+model MisskeyAccount {
+  id             String @id @default(uuid())
+  origin         String
+  externalUserId String
+  username       String
+  userId         String
+  user           User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([origin, externalUserId])
+  @@unique([userId, origin])
 }
 
 model Log {

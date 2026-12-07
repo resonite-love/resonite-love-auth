@@ -1,1 +1,7 @@
 node_modules
+.git
+.github
+.env
+db_
+build
+front/dist

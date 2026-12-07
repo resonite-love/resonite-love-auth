@@ -126,8 +126,8 @@ export const discordLogin = async (code: string) => {
   return await res.json()
 }
 
-export const claimMisskeyLink = async () => {
-  const res = await fetch("/api/oauth/misskey/claimAuthLink", {
+export const claimMisskeyLink = async (origin = "https://misskey.resonite.love", mode: "login" | "link" = "login") => {
+  const res = await fetch(`/api/oauth/misskey/claimAuthLink?origin=${encodeURIComponent(origin)}&mode=${mode}`, {
     headers: {
       'Content-Type': 'application/json'
     },
@@ -136,20 +136,20 @@ export const claimMisskeyLink = async () => {
   return await res.json()
 }
 
-export const linkMisskey = async (code: string) => {
+export const linkMisskey = async (code: string, state: string | null, iss: string | null) => {
   const res = await fetch("/api/oauth/misskey/link", {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json'
     },
-    body: JSON.stringify({code: code})
+    body: JSON.stringify({code, state, iss})
   })
 
   return await res.json()
 }
 
-export const unlinkMisskey = async () => {
-  const res = await fetch("/api/oauth/misskey", {
+export const unlinkMisskey = async (origin = "https://misskey.resonite.love") => {
+  const res = await fetch(`/api/oauth/misskey?origin=${encodeURIComponent(origin)}`, {
     method: 'DELETE',
     headers: {
       'Content-Type': 'application/json'
@@ -159,13 +159,13 @@ export const unlinkMisskey = async () => {
   return await res.json()
 }
 
-export const loginWithMisskey = async (code: string) => {
+export const loginWithMisskey = async (code: string, state: string | null, iss: string | null) => {
   const res = await fetch("/api/oauth/misskey", {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json'
     },
-    body: JSON.stringify({code: code})
+    body: JSON.stringify({code, state, iss})
   })
 
   return await res.json()

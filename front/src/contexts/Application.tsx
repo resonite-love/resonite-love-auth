@@ -15,12 +15,21 @@ import {Language} from "../components/LanguageButton.tsx";
 
 export type LoginState = "notLoggedIn" | "loginRequested" | "loggedIn"
 
+export interface AuthUserInfo {
+    id: string;
+    displayName?: string | null;
+    resoniteUserId?: string | null;
+    resoniteUsername?: string | null;
+    discordId?: string | null;
+    misskeyId?: string | null;
+    misskeyAccounts?: {origin: string; externalUserId: string; username: string}[];
+}
 
 export interface IAppState {
     version: string;
     loginState: LoginState;
     setLoginState: (state: LoginState) => void;
-    userInfo: any;
+    userInfo: AuthUserInfo | null;
 
     userId: string;
     setUserId: (userId: string) => void;
@@ -40,7 +49,7 @@ const AppStateContext = createContext<IAppState | undefined>(undefined);
 
 export const AppStateProvider = ({children}: IAppProps) => {
     const [loginState, setLoginState] = useState<LoginState>("notLoggedIn")
-    const [userInfo, setUserInfo] = useState<any>(null)
+    const [userInfo, setUserInfo] = useState<AuthUserInfo | null>(null)
     const [userId, setUserId] = useState("")
 
     // deprecated
@@ -72,6 +81,7 @@ export const AppStateProvider = ({children}: IAppProps) => {
         console.log(urlParams)
         const code = urlParams.get('code')
         const iss = urlParams.get('iss')
+        const state = urlParams.get('state')
         const link = urlParams.get('link')
         const linkType = urlParams.get('linkType')
         const lang = urlParams.get('lang')
@@ -95,8 +105,8 @@ export const AppStateProvider = ({children}: IAppProps) => {
         if (res.success) {
             setLoginState("loggedIn");
             if (code) {
-                if (iss?.includes("misskey")) {
-                    linkMisskey(code).then(res => {
+                if (iss === "https://misskey.resonite.love" || iss === "https://misskey.grid-space.io") {
+                    linkMisskey(code, state, iss).then(res => {
                         if (res.success) {
                             location.reload()
                         } else {
@@ -206,8 +216,8 @@ export const AppStateProvider = ({children}: IAppProps) => {
             }
         } else {
             if (code) {
-                if (iss?.includes("misskey")) {
-                    loginWithMisskey(code).then(res => {
+                if (iss === "https://misskey.resonite.love" || iss === "https://misskey.grid-space.io") {
+                    loginWithMisskey(code, state, iss).then(res => {
                         if (res.success) {
                             location.reload()
                         } else {

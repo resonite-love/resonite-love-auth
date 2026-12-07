@@ -1,9 +1,7 @@
-FROM node:20.6
+FROM node:24-bookworm-slim
 WORKDIR /app
+RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates git && rm -rf /var/lib/apt/lists/*
 COPY . .
-COPY .github/ssh_config /root/.ssh/config
-COPY .github/id_rsa /root/.ssh/id_rsa
-RUN chmod 600 /root/.ssh/config
-RUN chmod 600 /root/.ssh/id_rsa
-RUN npm install && npm run build && npm run build:front
+RUN npm ci && npx prisma generate && npm run build && npm run build:front && npm prune --omit=dev --ignore-scripts
+ENV NODE_ENV=production
 CMD ["node", "."]

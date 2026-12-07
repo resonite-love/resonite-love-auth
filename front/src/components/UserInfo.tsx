@@ -49,7 +49,7 @@ export const UserInfo = () => {
     }
   }, [userInfo])
 
-  if(!resontieUserInfo) return (<div>loading...</div>)
+  if (!userInfo) return (<div>loading...</div>)
 
   return (
     <Container component='main' sx={{paddingTop: 2}}>
@@ -57,7 +57,9 @@ export const UserInfo = () => {
         <Grid item xs={12} sm={6} md={4}>
           <Card>
             <CardContent>
-              <Box sx={{display: "flex", flexDirection:"column", gap: 2}}>
+              <Typography variant="h5">{userInfo.displayName || "Resonite.Love Auth"}</Typography>
+              {!resontieUserInfo && <Typography>Resonite未連携でも銀行を利用できます。</Typography>}
+              {resontieUserInfo && <Box sx={{display: "flex", flexDirection:"column", gap: 2}}>
                 <Box sx={{display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 1}}>
                   <Avatar sx={{
                     width: 100,
@@ -79,7 +81,7 @@ export const UserInfo = () => {
                     </>)
                   }
                 </Box>
-              </Box>
+              </Box>}
             </CardContent>
             <CardActions>
               <Button variant={"outlined"} sx={{backgroundColor: "white"}} onClick={() => {
@@ -96,7 +98,7 @@ export const UserInfo = () => {
             <Card>
               <CardContent>
                 <Typography variant='h5'>{t.linkSettings}</Typography>
-                <Box sx={{display: "flex", gap: 1}}>
+                <Box sx={{display: "flex", gap: 1, flexWrap: "wrap"}}>
                   <Card sx={{backgroundColor: "#7289da", minWidth: 300}}>
                     <CardContent>
                       <Box sx={{display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 2}}>
@@ -149,7 +151,7 @@ export const UserInfo = () => {
                         </>) : (<>
                           <Typography variant='body1' color={"white"}>Misskey {t.noLinked}</Typography>
                           <Button variant={"outlined"} sx={{backgroundColor: "white"}} onClick={() => {
-                            claimMisskeyLink().then(res => {
+                            claimMisskeyLink("https://misskey.resonite.love", "link").then(res => {
                               if (res.success) {
                                 location.href = res.url
                               }
@@ -161,6 +163,14 @@ export const UserInfo = () => {
                       </Box>
                     </CardContent>
                   </Card>
+                  <Card sx={{minWidth: 260}}><CardHeader title="ぐりすぺ"/><CardContent>
+                    <Typography>{userInfo.misskeyAccounts?.some((item: {origin: string}) => item.origin === 'https://misskey.grid-space.io') ? '連携済み' : '未連携'}</Typography>
+                    <Button onClick={async () => {
+                      const linked = userInfo.misskeyAccounts?.some((item: {origin: string}) => item.origin === 'https://misskey.grid-space.io');
+                      const result = linked ? await unlinkMisskey('https://misskey.grid-space.io') : await claimMisskeyLink('https://misskey.grid-space.io', 'link');
+                      if (result.success) { if (result.url) location.href = result.url; else location.reload(); } else alert(result.message);
+                    }}>{userInfo.misskeyAccounts?.some((item: {origin: string}) => item.origin === 'https://misskey.grid-space.io') ? '連携を解除' : '連携を追加'}</Button>
+                  </CardContent></Card>
                 </Box>
               </CardContent>
             </Card>

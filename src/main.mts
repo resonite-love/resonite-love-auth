@@ -6,6 +6,8 @@ import cors from 'cors';
 import {Resonite} from 'resonite-client-beta';
 import {createViteDevServer} from "./viteServer.mjs";
 import {config} from 'dotenv';
+import {createMisskeyRouter, LEGACY_ORIGIN, MISSKEY_ORIGINS} from './misskey.mjs';
+import path from 'node:path';
 
 config()
 
@@ -38,28 +40,10 @@ if (!process.env.PUBLIC_URL) {
   throw new Error('PUBLIC_URL not set')
 }
 
-console.log(process.env.DATABASE_URL)
 
-function buffer_to_string(buf: ArrayBuffer) {
-  // @ts-ignore
-  const re = String.fromCharCode.apply('', new Uint8Array(buf))
-  console.log(re)
-  return re
-}
 
-const base64uri = (data: ArrayBuffer) =>
-  btoa(buffer_to_string(data))
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=/g, "");
-
-const clientId = process.env.PUBLIC_URL
-const redirectUri = process.env.PUBLIC_URL + "callback"
-const codeVerifier = (() => {
-  const array = new Uint8Array(32)
-  crypto.getRandomValues(array)
-  return btoa(String.fromCharCode(...array))
-})()
+const clientId = process.env.PUBLIC_URL;
+const redirectUri = new URL('/callback', clientId).href;
 
 const privateKey = await importPKCS8(process.env.PRIVATE_KEY, "EdDSA")
 
@@ -133,7 +117,7 @@ const checkTokenMiddleware = async (req: RequestWithUser, res: express.Response,
     req.user = user
     next()
 
-  } catch (e) {
+  } catch {
     res.clearCookie("refresh_token").status(400).json({
       success: false,
       message: "リフレッシュトークンが間違っています"
@@ -324,32 +308,20 @@ app.post("/api/logout", async (_, res) => {
 })
 
 app.get("/api/user", checkTokenMiddleware, async (req: RequestWithUser, res) => {
-  const user = req.user
-  return res.json({
-    success: true,
-    data: user
-  })
+  const user = req.user!
+  const misskeyAccounts = await prisma.misskeyAccount.findMany({where: {userId: user.id}, select: {origin: true, externalUserId: true, username: true}});
+  return res.json({success: true, data: {...user, misskeyAccounts}})
 })
 
 app.get("/api/user/search", async (req, res) => {
-  const misskeyId = req.query.misskeyId as string
-  const user = await prisma.user.findUnique({
-    where: {
-      misskeyId: misskeyId
-    }
-  })
-  if (!user) {
-    res.json({
-      success: false,
-      message: "ユーザーが見つかりません"
-    })
-    return
-  }
-  return res.json({
-    success: true,
-    data: user
-  })
-})
+  const misskeyId = req.query.misskeyId;
+  const origin = typeof req.query.misskeyHost === 'string' ? req.query.misskeyHost : LEGACY_ORIGIN;
+  if (typeof misskeyId !== 'string' || !misskeyId || !(MISSKEY_ORIGINS as readonly string[]).includes(origin)) return res.status(400).json({success: false});
+  const account = await prisma.misskeyAccount.findUnique({where: {origin_externalUserId: {origin, externalUserId: misskeyId}}, include: {user: true}});
+  const user = account?.user ?? (origin === LEGACY_ORIGIN ? await prisma.user.findUnique({where: {misskeyId}}) : null);
+  if (!user) return res.json({success: false, message: "ユーザーが見つかりません"});
+  return res.json({success: true, data: user});
+});
 
 app.get("/api/oauth/discord", async (_, res) => {
   const url = `https://discord.com/api/oauth2/authorize?client_id=${process.env.DISCORD_CLIENT_ID}&response_type=code&scope=identify&redirect_uri=`
@@ -403,8 +375,7 @@ app.post("/api/oauth/discord", async (req, res) => {
 
   res.cookie("refresh_token", jwt, {
     httpOnly: true,
-  }).json
-  ({
+  }).json({
     success: true
   })
 })
@@ -511,196 +482,7 @@ app.post("/api/oauth/discord/link", checkTokenMiddleware, async (req: RequestWit
   return
 })
 
-app.delete("/api/oauth/misskey", checkTokenMiddleware, async (req: RequestWithUser, res) => {
-  const user = req.user
-  if (!user) {
-    res.status(500).json({
-      success: false,
-      message: "ユーザーが見つかりません"
-    })
-    return
-  }
-
-  await prisma.user.update({
-    where: {
-      id: user.id
-    },
-    data: {
-      misskeyId: null
-    }
-  })
-
-  await prisma.log.create({
-    data: {
-      user: {
-        connect: {
-          id: user.id
-        }
-      },
-      type: "unlinkMisskey",
-      data: {misskeyId: user.misskeyId}
-    }
-  })
-
-  res.json({
-    success: true
-  })
-  return
-})
-
-app.get("/api/oauth/misskey/claimAuthLink", async (_: RequestWithUser, res) => {
-
-  const codeChallengeMethod = "S256"
-  const codeChallenge = base64uri(await crypto.subtle.digest("sha-256", new TextEncoder().encode(codeVerifier)))
-
-  const url = `https://misskey.resonite.love/oauth/authorize?client_id=${clientId}&redirect_uri=${redirectUri}&response_type=code&scope=read:account&code_challenge=${codeChallenge}&code_challenge_method=${codeChallengeMethod}`
-  return res.json({
-    success: true,
-    url: url,
-    //  codeVerifier: codeVerifier
-  })
-
-})
-
-app.post("/api/oauth/misskey/link", checkTokenMiddleware, async (req: RequestWithUser, res) => {
-  // link misskey
-  const code = req.body.code as string
-
-  const tokenResponse = await fetch("https://misskey.resonite.love/oauth/token", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/x-www-form-urlencoded",
-    },
-    body: new URLSearchParams({
-      grant_type: "authorization_code",
-      code: code,
-      client_id: clientId,
-      redirect_uri: redirectUri,
-      code_verifier: codeVerifier,
-    }).toString(),
-  }).then((res) => res.json());
-
-  const userData = await fetch("https://misskey.resonite.love/api/i", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json"
-    },
-    body: JSON.stringify({
-      i: tokenResponse.access_token
-    })
-  }).then((res) => res.json());
-
-  const misskeyUserId = userData.id
-  const user = req.user
-  if (!user) {
-    res.status(500).json({
-      success: false,
-      message: "ユーザーが見つかりません"
-    })
-    return
-  }
-
-  const tmpUser = await prisma.user.findUnique({
-    where: {
-      misskeyId: misskeyUserId,
-    }
-  })
-  if (tmpUser) {
-    res.json({
-      success: false,
-      message: "既にMisskeyと連携されています"
-    })
-    return
-  }
-  await prisma.user.update({
-    where: {
-      id: user.id
-    },
-    data: {
-      misskeyId: misskeyUserId
-    }
-  })
-
-  await prisma.log.create({
-    data: {
-      user: {
-        connect: {
-          id: user.id
-        }
-      },
-      type: "linkMisskey",
-      data: {}
-    }
-  })
-
-  res.json({
-    success: true
-  })
-})
-
-app.post("/api/oauth/misskey", async (req, res) => {
-  // login misskey
-  const code = req.body.code as string
-
-  const tokenResponse = await fetch("https://misskey.resonite.love/oauth/token", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/x-www-form-urlencoded",
-    },
-    body: new URLSearchParams({
-      grant_type: "authorization_code",
-      code: code,
-      client_id: clientId,
-      redirect_uri: redirectUri,
-      code_verifier: codeVerifier,
-    }).toString(),
-  }).then((res) => res.json());
-
-  const userData = await fetch("https://misskey.resonite.love/api/i", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json"
-    },
-    body: JSON.stringify({
-      i: tokenResponse.access_token
-    })
-  }).then((res) => res.json());
-
-  const user = await prisma.user.findUnique({
-    where: {
-      misskeyId: userData.id,
-    }
-  })
-
-  if (!user) {
-    res.json({
-      success: false,
-      message: "Misskeyと連携されていません"
-    })
-    return
-  }
-
-  await prisma.log.create({
-    data: {
-      user: {
-        connect: {
-          id: user.id
-        }
-      },
-      type: "loginWithMisskey",
-      data: {misskeyId: userData.id}
-    }
-  })
-
-  const jwt = await generateLongToken(user)
-
-  res.cookie("refresh_token", jwt, {
-    httpOnly: true,
-  }).json
-  ({
-    success: true
-  })
-})
+app.use('/api/oauth/misskey', createMisskeyRouter({prisma, clientId, redirectUri, checkToken: checkTokenMiddleware, generateLongToken}));
 
 const userSearchCache: Record<string, any> = {}
 app.get("/api/proxy/resonite/users", async (req, res) => {
@@ -744,7 +526,7 @@ app.get("/api/proxy/resonite/users/:userId", async (req, res) => {
   }
 
   const result = await fetch(`https://api.resonite.com/users/${userId}`)
-  let data = await result.json()
+  const data = await result.json()
 
   userInfoCache[userId] = data
 
@@ -755,11 +537,14 @@ app.get("/api/proxy/resonite/users/:userId", async (req, res) => {
   return res.json(data)
 })
 
+app.get('/callback', (_, res) => res.sendFile(path.resolve('front/dist/index.html')));
+app.get('/healthz', (_, res) => res.json({ok: true}));
+
 app.listen(3000, () => {
   console.log('Server is running');
 })
 
-const generateLongToken = async (user: User) => {
+async function generateLongToken(user: User) {
   const jwt = await new SignJWT({...user, long: true})
     .setProtectedHeader({alg: 'EdDSA'})
     .setExpirationTime('30d')

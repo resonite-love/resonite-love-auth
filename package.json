@@ -1,32 +1,33 @@
 {
   "name": "neos-auth-system",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "",
   "main": "./build/main.mjs",
   "scripts": {
     "start": "node --env-file=.env ./build/main.mjs",
     "build": "tsc",
     "build:front": "vite build ./front",
-    "eslint": "eslint --ext .ts,.tsx ./src --fix"
+    "eslint": "eslint --ext .ts,.tsx ./src --fix",
+    "test": "node --test test/*.test.mjs",
+    "lint": "eslint --ext .mts,.ts src front/src"
   },
-  "eslintConfig": ".eslintrc.js",
   "author": "",
   "license": "ISC",
   "dependencies": {
     "@emotion/react": "^11.11.1",
     "@emotion/styled": "^11.11.0",
     "@mui/material": "^5.14.12",
-    "@prisma/client": "^5.3.0",
+    "@prisma/client": "6.19.3",
     "cookie-parser": "^1.4.6",
     "dotenv": "^16.4.5",
-    "express": "^4.18.2",
-    "jose": "^4.14.6",
-    "prisma": "^5.3.0",
+    "express": "^4.22.3",
+    "jose": "^5.10.0",
+    "prisma": "6.19.3",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
-    "resonite-client-beta": "github:NeosFesta4/resonite-client-beta",
+    "resonite-client-beta": "file:vendor/resonite-client-beta",
     "typescript": "^5.2.2",
-    "vite": "^4.4.9"
+    "vite": "^6.4.6"
   },
   "devDependencies": {
     "@types/cookie-parser": "^1.4.4",
@@ -35,9 +36,9 @@
     "@types/node": "^20.6.0",
     "@types/react": "^18.2.15",
     "@types/react-dom": "^18.2.7",
-    "@typescript-eslint/eslint-plugin": "^6.13.2",
-    "@typescript-eslint/parser": "^6.13.2",
-    "@vitejs/plugin-react": "^4.0.3",
+    "@typescript-eslint/eslint-plugin": "^8.74.0",
+    "@typescript-eslint/parser": "^8.74.0",
+    "@vitejs/plugin-react": "^4.7.0",
     "cors": "^2.8.5",
     "eslint": "^8.45.0",
     "eslint-plugin-react-hooks": "^4.6.0",
@@ -45,6 +46,10 @@
     "typescript": "^5.0.2"
   },
   "volta": {
-    "node": "20.6.1"
+    "node": "24.23.0"
+  },
+  "overrides": {
+    "deepmerge-ts": "^8.0.2",
+    "effect": "^3.22.6"
   }
 }
