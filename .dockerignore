@@ -2,6 +2,10 @@ node_modules
 .git
 .github
 .env
+.env.*
+private.pem
+public.pem
+db
 db_
 build
 front/dist
