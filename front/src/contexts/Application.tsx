@@ -58,7 +58,7 @@ export const AppStateProvider = ({children}: {children: ReactNode}) => {
       localStorage.setItem("link", params.get("link")!);
       localStorage.setItem("linkType", params.get("linkType") ?? "GET");
     }
-    window.history.replaceState({}, document.title, "/");
+    window.history.replaceState({}, document.title, window.location.pathname === '/callback' ? '/' : window.location.pathname);
 
     async function initialize() {
       try {
