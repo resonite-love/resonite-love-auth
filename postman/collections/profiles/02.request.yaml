@@ -1,0 +1,11 @@
+$kind: http-request
+name: Ordinary user cannot inspect administration
+order: 2000
+method: GET
+url: '{{baseUrl}}/admin/users'
+headers:
+  Cookie: auth_test_session=ordinary
+scripts:
+- type: afterResponse
+  language: text/javascript
+  code: pm.test('admin permission required',()=>pm.response.to.have.status(403));

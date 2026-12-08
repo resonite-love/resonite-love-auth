@@ -1,0 +1,14 @@
+$kind: http-request
+name: Revoked key no longer resolves profiles
+order: 8000
+method: POST
+url: '{{baseUrl}}/profiles/lookup'
+headers:
+  Authorization: Bearer {{profileKey}}
+body:
+  type: json
+  content: '{"subjects":[{"type":"resonite","id":"U-profile-test"}]}'
+scripts:
+- type: afterResponse
+  language: text/javascript
+  code: pm.test('revoked key denied',()=>pm.response.to.have.status(401));

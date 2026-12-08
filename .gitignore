@@ -5,3 +5,5 @@ build
 db
 private.pem
 public.pem
+.tmp/
+.yomiyasu/

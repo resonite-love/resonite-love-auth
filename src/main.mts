@@ -16,6 +16,7 @@ import {RegistrationFlow} from './registration.mjs';
 import {createOtherLogins} from './otherLogins.mjs';
 import {createProfileRouter} from './profile.mjs';
 import {createBankBalanceRouter} from './bankBalance.mjs';
+import {createDirectoryRouter, isAdministrator} from './directory.mjs';
 
 if (process.env.LOCAL_DEV_MODE !== '1') config()
 const localDevelopment = localDevelopmentConfig(process.env);
@@ -94,6 +95,7 @@ const checkTokenMiddleware = async (req: RequestWithUser, res: express.Response,
   next();
 };
 app.use('/api', createProfileRouter({prisma, origin: process.env.PUBLIC_URL, getSession: getSessionUser}));
+app.use('/api', createDirectoryRouter({prisma, origin: process.env.PUBLIC_URL, getSession: getSessionUser}));
 app.use('/api', createBankBalanceRouter({origin: process.env.PUBLIC_URL, getSession: getSessionUser,
   bankOrigin: localDevelopment.enabled ? localDevelopment.bankOrigin : process.env.BANK_ORIGIN ?? 'https://zoubank.resonite.love'}));
 app.post('/api/registration/start', checkTokenMiddleware, registration.start);
@@ -197,7 +199,7 @@ app.get("/api/user", checkTokenMiddleware, async (req: RequestWithUser, res) => 
   const misskeyAccounts = await prisma.misskeyAccount.findMany({where: {userId: user.id}, select: {origin: true, externalUserId: true, username: true}});
   const avatar = await prisma.userAvatar.findUnique({where: {userId: user.id}, select: {dataUrl: true}});
   return res.set('Cache-Control', 'private, no-store').json({success: true, data: {...user, misskeyAccounts,
-    avatarDataUrl: avatar?.dataUrl ?? null, linkingExistingAccount: registration.isLinking(req, user)}})
+    avatarDataUrl: avatar?.dataUrl ?? null, isAdmin: await isAdministrator(prisma, user), linkingExistingAccount: registration.isLinking(req, user)}})
 })
 
 app.get("/api/user/search", async (req, res) => {
@@ -272,6 +274,7 @@ app.get("/api/proxy/resonite/users/:userId", async (req, res) => {
 })
 
 if (process.env.NODE_ENV === 'production') app.get('/callback', (_, res) => res.sendFile(path.resolve('front/dist/index.html')));
+if (process.env.NODE_ENV === 'production') app.get(['/_admin', '/_admin/users/:id'], (_, res) => res.sendFile(path.resolve('front/dist/index.html')));
 app.get('/healthz', (_, res) => res.json({ok: true}));
 
 const server = createServer(app);

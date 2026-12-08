@@ -1,0 +1,30 @@
+$kind: http-request
+name: Different identities resolve to one minimal profile
+order: 4000
+method: POST
+url: '{{baseUrl}}/profiles/lookup'
+headers:
+  Authorization: Bearer {{profileKey}}
+body:
+  type: json
+  content: |-
+    {"subjects":[
+      {"type":"kokoauth","id":"00000000-0000-4000-8000-000000000001"},
+      {"type":"resonite","id":"U-profile-test"},
+      {"type":"discord","id":"100000000000000001"},
+      {"type":"misskey","origin":"https://misskey.grid-space.io","id":"shared-test-id"},
+      {"type":"misskey","origin":"https://misskey.resonite.love","id":"legacy-test-id"}]}
+scripts:
+- type: afterResponse
+  language: text/javascript
+  code: |-
+    pm.test('all identities resolve without exposing links',()=>{
+      pm.response.to.have.status(200);
+      const profiles=pm.response.json().profiles;
+      pm.expect(profiles.length).eql(5);
+      profiles.forEach(p=>{
+        pm.expect(Object.keys(p).sort()).eql(['avatarDataUrl','displayName']);
+        pm.expect(p.displayName).eql('Profile fixture');
+        pm.expect(p).deep.eql(profiles[0]);
+      });
+    });

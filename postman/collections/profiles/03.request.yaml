@@ -1,0 +1,23 @@
+$kind: http-request
+name: Administrator creates a profile-only key
+order: 3000
+method: POST
+url: '{{baseUrl}}/admin/service-keys'
+headers:
+  Cookie: auth_test_session=admin
+  Origin: http://127.0.0.1:3412
+body:
+  type: json
+  content: '{"name":"Postman profile fixture"}'
+scripts:
+- type: afterResponse
+  language: text/javascript
+  code: |-
+    pm.test('restricted key issued once',()=>{
+      pm.response.to.have.status(201);
+      const key=pm.response.json();
+      pm.expect(key.scopes).eql(['profile:read']);
+      pm.expect(key).not.have.property('tokenHash');
+      pm.collectionVariables.set('profileKey',key.secret);
+      pm.collectionVariables.set('profileKeyId',key.id);
+    });

@@ -1,4 +1,4 @@
-import {useRef, useState} from "react";
+import {lazy, Suspense, useRef, useState} from "react";
 import {discordOAuth, claimMisskeyLink, registrationAction} from "./api.ts";
 import {Box, Button, Container, CssBaseline, Paper, TextField, Typography} from "@mui/material";
 import {useTranslation} from "./contexts/Translation.tsx";
@@ -8,6 +8,7 @@ import UserSearch from "./components/UserSearch.tsx";
 import {UserInfo} from "./components/UserInfo.tsx";
 import {RegistrationPrompt} from './components/RegistrationPrompt.tsx';
 import {appName} from './config.ts';
+const AdminPage = lazy(() => import('./components/AdminPage.tsx').then(module => ({default: module.AdminPage})));
 
 function App() {
   const {loginState, setLoginState, loaded, userInfo, userId, loginReq, login, setUserId} = useAppState();
@@ -97,7 +98,7 @@ function App() {
     </div>
   );
 
-  return <><Header/><CssBaseline/><UserInfo/></>;
+  return <><Header/><CssBaseline/>{window.location.pathname.startsWith('/_admin') ? <Suspense fallback={<Typography role="status" sx={{p: 3}}>管理画面を読み込んでいます…</Typography>}><AdminPage/></Suspense> : <UserInfo/>}</>;
 }
 
 export default App;

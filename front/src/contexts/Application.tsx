@@ -9,6 +9,7 @@ export interface AuthUserInfo {
   id: string;
   displayName?: string | null;
   avatarDataUrl?: string | null;
+  isAdmin?: boolean;
   resoniteUserId?: string | null;
   resoniteUsername?: string | null;
   discordId?: string | null;

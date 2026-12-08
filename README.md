@@ -1,5 +1,7 @@
 # neos-auth-system
 
+KokoAuth のプロフィール照会APIと管理画面は [PROFILE-API.md](PROFILE-API.md) を参照してください。
+
 単純な認証システムの実装です
 - Neosアカウントを作る(Botで認証)
 - Discordアカウントを連携できる(要Neosアカウント)

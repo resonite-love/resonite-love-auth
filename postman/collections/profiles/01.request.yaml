@@ -1,0 +1,12 @@
+$kind: http-request
+name: Anonymous lookup is denied
+order: 1000
+method: POST
+url: '{{baseUrl}}/profiles/lookup'
+body:
+  type: json
+  content: '{"subjects":[{"type":"resonite","id":"U-profile-test"}]}'
+scripts:
+- type: afterResponse
+  language: text/javascript
+  code: pm.test('requires service key',()=>pm.response.to.have.status(401));

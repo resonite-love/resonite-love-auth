@@ -1,0 +1,11 @@
+$kind: http-request
+name: Profile key cannot read the administrative directory
+order: 6000
+method: GET
+url: '{{baseUrl}}/admin/users'
+headers:
+  Authorization: Bearer {{profileKey}}
+scripts:
+- type: afterResponse
+  language: text/javascript
+  code: pm.test('key cannot become an administrator',()=>pm.response.to.have.status(401));

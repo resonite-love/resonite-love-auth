@@ -1,0 +1,5 @@
+$kind: collection
+name: Profile lookup permissions
+variables:
+- key: baseUrl
+  value: http://127.0.0.1:3412/api

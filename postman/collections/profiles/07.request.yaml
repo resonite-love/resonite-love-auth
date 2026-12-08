@@ -1,0 +1,12 @@
+$kind: http-request
+name: Administrator revokes a profile key
+order: 7000
+method: DELETE
+url: '{{baseUrl}}/admin/service-keys/{{profileKeyId}}'
+headers:
+  Cookie: auth_test_session=admin
+  Origin: http://127.0.0.1:3412
+scripts:
+- type: afterResponse
+  language: text/javascript
+  code: pm.test('key revoked',()=>{pm.response.to.have.status(200);pm.expect(pm.response.json().revokedAt).to.be.a('string');});

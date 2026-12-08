@@ -60,3 +60,18 @@ model Log {
   type      String
   data      Json
 }
+
+model ServiceApiKey {
+  id          String   @id @default(uuid())
+  name        String   @db.VarChar(80)
+  tokenHash   String   @unique @db.Char(64)
+  prefix      String   @db.VarChar(16)
+  scopes      String[]
+  createdById String
+  createdAt   DateTime @default(now())
+  expiresAt   DateTime?
+  revokedAt   DateTime?
+  lastUsedAt  DateTime?
+
+  @@index([createdAt])
+}

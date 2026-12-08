@@ -1,0 +1,14 @@
+$kind: http-request
+name: Misskey IDs require their instance
+order: 5000
+method: POST
+url: '{{baseUrl}}/profiles/lookup'
+headers:
+  Authorization: Bearer {{profileKey}}
+body:
+  type: json
+  content: '{"subjects":[{"type":"misskey","id":"shared-test-id"}]}'
+scripts:
+- type: afterResponse
+  language: text/javascript
+  code: pm.test('ambiguous ID rejected',()=>pm.response.to.have.status(400));
