@@ -11,6 +11,13 @@ linked accounts, and issue or revoke profile lookup keys. This UI does not chang
 users, link identities, or expose login credentials. Service keys cannot access
 the administrative endpoints.
 
+The user search accepts a case-insensitive substring of a display name,
+KokoAuth ID (including old aliases), Resonite ID/name, Discord ID, or Misskey
+ID/name. The `koko_` prefix is optional. A complete `@username@domain` or
+`ID@domain` limits the search to that Misskey instance and matches the username
+or ID exactly. Unsupported domains produce no matches. The query limit is 256
+characters; `%`, `_`, and backslashes are treated as literal characters.
+
 ## Service keys
 
 The only available permission is `profile:read`. A key is displayed once when

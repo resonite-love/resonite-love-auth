@@ -1,0 +1,15 @@
+$kind: http-request
+name: Administrator scopes a Misskey handle to its instance
+order: 10000
+method: GET
+url: '{{baseUrl}}/admin/users?q=%40fixture%40misskey.grid-space.io'
+headers:
+  Cookie: auth_test_session=admin
+scripts:
+- type: afterResponse
+  language: text/javascript
+  code: |-
+    pm.test('qualified handle does not include the other instance',()=>{
+      pm.response.to.have.status(200);
+      pm.expect(pm.response.json().users.map(u=>u.id)).eql(['00000000-0000-4000-8000-000000000001']);
+    });

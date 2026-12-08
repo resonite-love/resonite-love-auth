@@ -16,11 +16,11 @@ test('service profile lookup and administrator directory', async t => {
   const alias = randomUUID();
   const image = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j9eQAAAAASUVORK5CYII=';
   const target = await db.user.create({data: {id: ids[0], displayName: 'Profile fixture', resoniteUserId: 'U-profile-test',
-    discordId: '100000000000000001', misskeyId: 'legacy-test-id', avatar: {create: {dataUrl: image}},
+    resoniteUsername: 'profile_resonite', discordId: '100000000000000001', misskeyId: 'legacy-test-id', avatar: {create: {dataUrl: image}},
     aliases: {create: {id: alias}}, misskeyAccounts: {create: {origin: 'https://misskey.grid-space.io', externalUserId: 'shared-test-id', username: 'fixture'}}}});
   const admin = await db.user.create({data: {id: ids[1], displayName: 'Admin fixture'}});
   const other = await db.user.create({data: {id: ids[2], displayName: 'Other fixture',
-    misskeyAccounts: {create: {origin: 'https://misskey.resonite.love', externalUserId: 'shared-test-id', username: 'other'}}}});
+    misskeyAccounts: {create: {origin: 'https://misskey.resonite.love', externalUserId: 'shared-test-id', username: 'fixture'}}}});
   const pending = await db.user.create({data: {id: ids[3], displayName: 'Pending fixture', registrationPending: true}});
   const adminAlias = randomUUID();
   await db.userAlias.create({data: {id: adminAlias, userId: admin.id}});
@@ -106,6 +106,28 @@ test('service profile lookup and administrator directory', async t => {
       const detail=await request('/admin/users/'+alias,{cookie:'admin'});
       assert.equal(detail.body.id,target.id);assert(detail.body.aliases.includes(alias));
       assert.equal((await request('/admin/users/missing',{cookie:'admin'})).status,404);
+    });
+    await t.test('directory searches linked IDs, partial IDs and instance-qualified handles',async()=>{
+      const search = async query => {
+        const response = await request('/admin/users?q='+encodeURIComponent(query),{cookie:'admin'});
+        assert.equal(response.status,200);return response.body.users.map(user=>user.id);
+      };
+      for (const query of [target.id, 'koko_'+target.id, alias, 'koko_'+alias, alias.slice(0,20),
+        'U-profile-test', 'U-PROFILE', 'profile_resonite', '100000000000000001', '0000000000000001', 'legacy-test']) {
+        assert.deepEqual(await search(query),[target.id],query);
+      }
+      assert.deepEqual(new Set(await search('shared-test-id')),new Set([target.id,other.id]));
+      for (const query of ['@fixture@misskey.grid-space.io', 'fixture@MISSKEY.GRID-SPACE.IO',
+        'shared-test-id@misskey.grid-space.io']) assert.deepEqual(await search(query),[target.id]);
+      assert.deepEqual(await search('@fixture@misskey.resonite.love'),[other.id]);
+      assert.deepEqual(await search('legacy-test-id@misskey.resonite.love'),[target.id]);
+      for (const query of ['@fixt@misskey.grid-space.io','legacy-test-id@misskey.grid-space.io',
+        '@fixture@unsupported.example','%', '\\', '@']) assert.deepEqual(await search(query),[],query);
+      assert.deepEqual(await search('_'),[target.id]);
+      for (const query of ['x'.repeat(257), 'bad\nquery']) {
+        assert.equal((await request('/admin/users?q='+encodeURIComponent(query),{cookie:'admin'})).status,400);
+      }
+      assert.equal((await request('/admin/users?q=shared-test-id',{cookie:'ordinary'})).status,403);
     });
     await t.test('revocation is idempotent and removes lookup access',async()=>{
       const revoked=await request('/admin/service-keys/'+key.id,{method:'DELETE',cookie:'admin'});

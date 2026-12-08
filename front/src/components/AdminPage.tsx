@@ -112,7 +112,8 @@ export function AdminPage() {
       </Tabs>}
       {detailId ? detail && <UserDetails user={detail}/> : tab === 0 ? <>
         <Box component="form" onSubmit={find} sx={{display: 'flex', gap: 1, mb: 3}}>
-          <TextField fullWidth label="表示名・各サービスのID・Misskeyユーザー名" value={query} onChange={e => setQuery(e.target.value)} inputProps={{maxLength: 100}}/>
+          <TextField fullWidth label="表示名・連携先のID・ユーザー名" value={query} onChange={e => setQuery(e.target.value)} inputProps={{maxLength: 256}}
+            helperText="IDの一部でも検索できます。Misskeyは @ユーザー名@ドメイン も使えます。"/>
           <Button type="submit" variant="outlined" disabled={loading}>検索</Button>
         </Box>
         <TableContainer component={Paper} variant="outlined"><Table aria-label="KokoAuthユーザー一覧">

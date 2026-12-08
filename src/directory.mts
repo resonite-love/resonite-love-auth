@@ -51,6 +51,27 @@ function adminUser(user: DirectoryUser) {
   const {avatar, aliases, ...rest} = user;
   return {...rest, avatarDataUrl: avatar?.dataUrl ?? null, aliases: aliases.map(alias => alias.id)};
 }
+function directorySearch(query: string): Prisma.UserWhereInput {
+  const handle = /^@?([^@\s]+)@([^@\s]+)$/.exec(query);
+  if (handle) {
+    const origin = MISSKEY_ORIGINS.find(value => new URL(value).host === handle[2].toLowerCase());
+    if (!origin) return {id: {in: []}};
+    const identifier = {equals: handle[1], mode: 'insensitive' as const};
+    return {OR: [
+      {misskeyAccounts: {some: {origin, OR: [{username: identifier}, {externalUserId: identifier}]}}},
+      ...(origin === LEGACY_ORIGIN ? [{misskeyId: identifier}] : []),
+    ]};
+  }
+  const term = query.replace(/^@/, '').replace(/^koko_/i, '');
+  if (!term) return {id: {in: []}};
+  const fragment = {contains: term.replace(/[\\%_]/g, '\\$&'), mode: 'insensitive' as const};
+  return {OR: [
+    {id: fragment}, {displayName: fragment}, {resoniteUserId: fragment},
+    {resoniteUsername: fragment}, {discordId: fragment}, {misskeyId: fragment},
+    {aliases: {some: {id: fragment}}},
+    {misskeyAccounts: {some: {OR: [{externalUserId: fragment}, {username: fragment}]}}},
+  ]};
+}
 function asyncRoute(handler: (req: DirectoryRequest, res: Response) => Promise<unknown>): RequestHandler {
   return (req, res, next: NextFunction) => {void handler(req, res).catch(next);};
 }
@@ -79,13 +100,9 @@ export function createDirectoryRouter(options: {prisma: PrismaClient; origin: st
     return res.json({isAdmin: await isAdministrator(prisma, user, options.adminIds)});
   }));
   router.get('/admin/users', requireAdmin, asyncRoute(async (req, res) => {
-    const q = text(req.query.q ?? '', 100, true).replace(/^koko_/, '');
+    const q = text(req.query.q ?? '', 256, true);
     const conditions: Prisma.UserWhereInput[] = [];
-    if (q) conditions.push({OR: [
-      {id: q}, {displayName: {contains: q, mode: 'insensitive'}}, {resoniteUserId: q},
-      {resoniteUsername: {contains: q, mode: 'insensitive'}}, {discordId: q}, {misskeyId: q},
-      {aliases: {some: {id: q}}}, {misskeyAccounts: {some: {OR: [{externalUserId: q}, {username: {contains: q, mode: 'insensitive'}}]}}},
-    ]});
+    if (q) conditions.push(directorySearch(q));
     if (req.query.cursor !== undefined) {
       const cursor = text(req.query.cursor, 128);
       if (!/^[0-9a-f-]{36}$/i.test(cursor)) throw new InputError('Invalid cursor');

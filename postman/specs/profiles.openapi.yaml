@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: KokoAuth profile lookup and administration
-  version: 1.0.0
+  version: 1.1.0
   description: |
     Service keys grant profile:read only. Lookup returns a display name and
     the configured KokoAuth avatar, never linked identities or login tokens.
@@ -63,7 +63,14 @@ paths:
       operationId: listAuthUsers
       security: [{ session: [] }]
       parameters:
-        - { in: query, name: q, schema: { type: string, maxLength: 100 } }
+        - in: query
+          name: q
+          description: >-
+            Case-insensitive literal substring of a display name, KokoAuth ID
+            (including aliases and the optional koko_ prefix), Resonite ID/name,
+            Discord ID, or Misskey ID/name. A full @username@domain or ID@domain
+            matches only that Misskey instance, with an exact username or ID.
+          schema: { type: string, maxLength: 256 }
         - { in: query, name: cursor, schema: { type: string, format: uuid } }
       responses:
         '200':

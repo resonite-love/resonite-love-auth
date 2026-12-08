@@ -1,0 +1,15 @@
+$kind: http-request
+name: Administrator searches by a partial linked ID
+order: 9000
+method: GET
+url: '{{baseUrl}}/admin/users?q=U-PROFILE'
+headers:
+  Cookie: auth_test_session=admin
+scripts:
+- type: afterResponse
+  language: text/javascript
+  code: |-
+    pm.test('partial linked ID returns the canonical user',()=>{
+      pm.response.to.have.status(200);
+      pm.expect(pm.response.json().users.map(u=>u.id)).eql(['00000000-0000-4000-8000-000000000001']);
+    });
