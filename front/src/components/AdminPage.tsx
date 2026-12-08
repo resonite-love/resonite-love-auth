@@ -1,4 +1,4 @@
-import {useCallback, useEffect, useRef, useState, type FormEvent} from 'react';
+import {Fragment, useCallback, useEffect, useRef, useState, type FormEvent} from 'react';
 import {Alert, Avatar, Box, Button, Container, Dialog, DialogActions, DialogContent, DialogTitle,
   Link, Paper, Stack, Tab, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Tabs, TextField, Typography} from '@mui/material';
 import {adminRequest, type AdminUser, type ServiceKey} from '../lib/admin.ts';
@@ -10,6 +10,33 @@ function CopyValue({value}: {value: string}) {
   return <Box sx={{overflowWrap: 'anywhere'}}><code>{value}</code>{' '}
     <Button size="small" onClick={() => void navigator.clipboard.writeText(value).then(() => setMessage('コピーしました'), () => setMessage('コピーできませんでした'))}>コピー</Button>
     {message && <Typography component="span" variant="caption" role="status">{message}</Typography>}
+  </Box>;
+}
+function LinkedIdentities({user}: {user: AdminUser}) {
+  const misskeyServices: Record<string, string> = {
+    'https://misskey.grid-space.io': 'ぐりすぺMisskey',
+    'https://misskey.resonite.love': 'Resonite.love Misskey',
+  };
+  const identities = [
+    ...(user.resoniteUserId ? [{service: 'Resonite', id: user.resoniteUserId, username: null}] : []),
+    ...(user.discordId ? [{service: 'Discord', id: user.discordId, username: null}] : []),
+    ...user.misskeyAccounts.map(account => ({service: misskeyServices[account.origin] ?? new URL(account.origin).host,
+      id: account.externalUserId, username: account.username ? `@${account.username}@${new URL(account.origin).host}` : null})),
+  ];
+  if (user.misskeyId && !user.misskeyAccounts.some(account =>
+    account.origin === 'https://misskey.resonite.love' && account.externalUserId === user.misskeyId)) {
+    identities.push({service: 'Resonite.love Misskey（旧）', id: user.misskeyId, username: null});
+  }
+  if (!identities.length) return <Typography variant="caption" color="text.secondary">なし</Typography>;
+  return <Box component="dl" sx={{m: 0, display: 'grid', gridTemplateColumns: {xs: 'minmax(0, 1fr)', sm: 'max-content minmax(0, 1fr)'},
+    columnGap: 1.5, rowGap: 0.5, fontSize: '0.75rem', lineHeight: 1.6, fontVariantNumeric: 'tabular-nums'}}>
+    {identities.map(identity => <Fragment key={identity.service + ':' + identity.id}>
+      <Box component="dt" sx={{color: 'text.secondary', overflowWrap: 'anywhere'}}>{identity.service}</Box>
+      <Box component="dd" sx={{m: 0, minWidth: 0, overflowWrap: 'anywhere'}}>
+        {identity.username && <Box component="span" sx={{display: 'block'}}>{identity.username}</Box>}
+        <Box component="code" sx={{fontSize: 'inherit', color: identity.username ? 'text.secondary' : 'text.primary'}}>{identity.id}</Box>
+      </Box>
+    </Fragment>)}
   </Box>;
 }
 function UserDetails({user}: {user: AdminUser}) {
@@ -117,14 +144,14 @@ export function AdminPage() {
           <Button type="submit" variant="outlined" disabled={loading}>検索</Button>
         </Box>
         <TableContainer component={Paper} variant="outlined"><Table aria-label="KokoAuthユーザー一覧">
-          <TableHead><TableRow><TableCell>ユーザー</TableCell><TableCell>連携</TableCell><TableCell>登録日</TableCell></TableRow></TableHead>
+          <TableHead><TableRow><TableCell>ユーザー</TableCell><TableCell>連携先・ID</TableCell><TableCell>登録日</TableCell></TableRow></TableHead>
           <TableBody>{users.map(user => <TableRow key={user.id}>
-            <TableCell><Stack direction="row" spacing={1.5} alignItems="center"><Avatar src={user.avatarDataUrl ?? undefined} alt=""/>
+            <TableCell sx={{verticalAlign: 'top'}}><Stack direction="row" spacing={1.5} alignItems="center"><Avatar src={user.avatarDataUrl ?? undefined} alt=""/>
               <Box><Link href={'/_admin/users/' + user.id}>{user.displayName || '表示名なし'}</Link>
                 <Typography variant="caption" component="p" sx={{overflowWrap: 'anywhere'}}>koko_{user.id}</Typography>
                 {user.registrationPending && <Typography variant="caption">登録手続き中</Typography>}</Box></Stack></TableCell>
-            <TableCell>{[user.resoniteUserId && 'Resonite', user.discordId && 'Discord', ...user.misskeyAccounts.map(account => new URL(account.origin).host)].filter(Boolean).join(' / ') || 'なし'}</TableCell>
-            <TableCell sx={{whiteSpace: 'nowrap'}}>{date(user.createdAt)}</TableCell>
+            <TableCell sx={{verticalAlign: 'top'}}><LinkedIdentities user={user}/></TableCell>
+            <TableCell sx={{whiteSpace: 'nowrap', verticalAlign: 'top'}}>{date(user.createdAt)}</TableCell>
           </TableRow>)}</TableBody></Table></TableContainer>
         {!loading && users.length === 0 && <Typography sx={{my: 3}}>該当するユーザーはいません。</Typography>}
         {nextCursor && <Button sx={{mt: 2}} disabled={loading} onClick={() => void load(nextCursor)}>さらに20件表示</Button>}
