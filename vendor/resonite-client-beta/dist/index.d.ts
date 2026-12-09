@@ -6,11 +6,15 @@ type ResoniteSessionType = {
 export declare class Resonite {
     userSession?: ResoniteSessionType;
     hubConnection?: HubConnection;
-    constructor();
-    login({ username, password }: {
+    private credentials?;
+    private connecting?;
+    login(credentials: {
         username: string;
         password: string;
     }): Promise<void>;
+    private reconnect;
+    private connect;
+    private connection;
     sendTextMessage({ targetUserId, message }: {
         targetUserId: string;
         message: string;

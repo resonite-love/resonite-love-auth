@@ -1,6 +1,6 @@
 import axios from "axios";
 import {v4 as uuidv4} from "uuid";
-import {HttpTransportType, HubConnection, HubConnectionBuilder, LogLevel} from "@microsoft/signalr";
+import {HttpTransportType, HubConnection, HubConnectionBuilder, HubConnectionState, LogLevel} from "@microsoft/signalr";
 
 type Response<T> = { status: "error" } | { status: "success"; data: T };
 
@@ -25,6 +25,7 @@ const postUserSession = async ({username, password}: {
                         rememberMe: true,
                     },
                     {
+                        timeout: 15000,
                         headers: {
                             UID: Array.from({length: 64}, () =>
                                 Math.floor(Math.random() * 10).toString()
@@ -34,8 +35,7 @@ const postUserSession = async ({username, password}: {
                 )
             )?.data?.entity,
         };
-    } catch (e) {
-        console.error(e);
+    } catch {
         return {status: "error"};
     }
 };
@@ -55,7 +55,7 @@ const apiNegotiateHub = async ({userSession}: {
         await axios.post(
             `https://api.resonite.com/hub/negotiate`,
             {},
-            {headers: getAuthHeader(userSession)}
+            {headers: getAuthHeader(userSession), timeout: 15000}
         )
     ).data;
 };
@@ -63,48 +63,72 @@ const apiNegotiateHub = async ({userSession}: {
 export class Resonite {
     userSession?: ResoniteSessionType;
     hubConnection?: HubConnection;
+    private credentials?: {username: string; password: string};
+    private connecting?: Promise<void>;
 
-    constructor() {
+    async login(credentials: {username: string; password: string}): Promise<void> {
+        this.credentials = {...credentials};
+        await this.reconnect();
     }
 
-    login({username, password}: { username: string, password: string }): Promise<void> {
-        return new Promise(async (resolve, reject) => {
-            const response = await postUserSession({username, password});
-            if (response.status === "error") {
-                reject();
-            } else {
-                this.userSession = response.data;
+    private reconnect(): Promise<void> {
+        if (!this.connecting) {
+            this.connecting = this.connect().finally(() => { this.connecting = undefined; });
+        }
+        return this.connecting;
+    }
 
-                console.log("apiConnectHub")
-                const data = await apiNegotiateHub({userSession: this.userSession});
-                console.log("res=", JSON.stringify(data));
+    private async connect(): Promise<void> {
+        if (!this.credentials) throw new Error('Resonite login is required');
+        const previous = this.hubConnection;
+        this.hubConnection = undefined;
+        this.userSession = undefined;
+        await previous?.stop();
+        const response = await postUserSession(this.credentials);
+        if (response.status === 'error' || !response.data?.userId || !response.data?.token) {
+            throw new Error('Resonite authentication is unavailable');
+        }
+        this.userSession = response.data;
+        try {
+            await apiNegotiateHub({userSession: this.userSession});
+            const connection = new HubConnectionBuilder()
+                .withUrl("https://api.resonite.com/hub", {
+                    headers: {
+                        ...getAuthHeader(this.userSession),
+                        UID: "3938864707906751945764780632753630221639192417011504763765762929",
+                        SecretClientAccessKey: "",
+                    },
+                    skipNegotiation: true,
+                    transport: HttpTransportType.WebSockets,
+                })
+                .withAutomaticReconnect()
+                .configureLogging(LogLevel.Error)
+                .build();
+            this.hubConnection = connection;
+            await connection.start();
+        } catch {
+            await this.hubConnection?.stop().catch(() => {});
+            this.hubConnection = undefined;
+            this.userSession = undefined;
+            throw new Error('Resonite connection is unavailable');
+        }
+    }
 
-                this.hubConnection = new HubConnectionBuilder()
-                    .withUrl("https://api.resonite.com/hub", {
-                        headers: {
-                            ...getAuthHeader(this.userSession),
-                            UID: "3938864707906751945764780632753630221639192417011504763765762929",
-                            SecretClientAccessKey: "",
-                        },
-                        skipNegotiation: true,
-                        transport: HttpTransportType.WebSockets,
-                    })
-                    .configureLogging(LogLevel.Error)
-                    .build();
-                await this.hubConnection.start()
-                console.log("Connected to SignalR!")
-                resolve();
-            }
-        })
+    private async connection(): Promise<HubConnection> {
+        if (this.hubConnection?.state !== HubConnectionState.Connected) await this.reconnect();
+        if (this.hubConnection?.state !== HubConnectionState.Connected) {
+            throw new Error('Resonite connection is unavailable');
+        }
+        return this.hubConnection;
     }
 
     async sendTextMessage({targetUserId, message}: {
         targetUserId: string;
         message: string;
     }) {
-        console.info("sendTextMessage", targetUserId, message);
+        const connection = await this.connection();
         const MessageID = "MSG-" + uuidv4();
-        this.hubConnection?.send("SendMessage", {
+        await connection.send("SendMessage", {
             id: MessageID,
             ownerId: this.userSession?.userId,
             recipientId: targetUserId,
@@ -116,13 +140,12 @@ export class Resonite {
     }
 
     async addContact({targetUserId}: { targetUserId: string }) {
-        console.info("addContact", targetUserId);
-        const result = await this.hubConnection?.invoke("UpdateContact", {
+        const connection = await this.connection();
+        await connection.invoke("UpdateContact", {
             id: targetUserId,
             ownerId: this.userSession?.userId,
             contactStatus: "Accepted",
             isAccepted: true,
         })
-        console.log(result)
     }
 }

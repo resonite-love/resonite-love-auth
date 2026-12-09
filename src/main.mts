@@ -52,16 +52,12 @@ const resonite = new Resonite()
 const resoniteEnabled = Boolean(process.env.RESONITE_USERNAME && process.env.RESONITE_PASSWORD);
 const discordEnabled = Boolean(process.env.DISCORD_CLIENT_ID && process.env.DISCORD_CLIENT_SECRET);
 if (resoniteEnabled) {
-  const log = console.log;
-  const error = console.error;
-  // The legacy client logs negotiation credentials; suppress them during local startup.
-  if (localDevelopment.enabled) { console.log = () => {}; console.error = () => {}; }
   try {
     await resonite.login({username: process.env.RESONITE_USERNAME!, password: process.env.RESONITE_PASSWORD!});
   } catch {
     throw new Error('Could not connect the Resonite authentication client');
-  } finally { console.log = log; console.error = error; }
-  if (localDevelopment.enabled) console.log('Resonite authentication client connected');
+  }
+  console.log('Resonite authentication client connected');
 }
 const prisma = new PrismaClient()
 const app = express();
