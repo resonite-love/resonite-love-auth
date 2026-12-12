@@ -23,10 +23,20 @@ export function localDevelopmentConfig(env: NodeJS.ProcessEnv) {
     }
     bankOrigin = bank.origin;
   }
-  return {enabled: true as const, origin: origin.origin, clientId: client.href, bankOrigin};
+  // A local Misskey server used only for testing. It becomes one more sign-in and registration choice.
+  let misskeyOrigin: string | undefined;
+  if (env.LOCAL_MISSKEY_ORIGIN) {
+    const misskey = new URL(env.LOCAL_MISSKEY_ORIGIN);
+    if (misskey.protocol !== 'http:' || !loopbackHosts.has(misskey.hostname) || misskey.username || misskey.password ||
+      misskey.pathname !== '/' || misskey.search || misskey.hash || misskey.origin === origin.origin || misskey.origin === bankOrigin) {
+      throw new Error('Local development LOCAL_MISSKEY_ORIGIN must be a separate loopback HTTP origin');
+    }
+    misskeyOrigin = misskey.origin;
+  }
+  return {enabled: true as const, origin: origin.origin, clientId: client.href, bankOrigin, misskeyOrigin};
 }
 
-export function localDevelopmentApi(origin: string, providers = {resonite: false, discord: false}, bankOrigin?: string): RequestHandler {
+export function localDevelopmentApi(origin: string, providers = {resonite: false, discord: false}, bankOrigin?: string, misskeyOrigin?: string): RequestHandler {
   const allowed = new Set(['POST /refresh', 'POST /logout', 'GET /user', 'GET /publickey',
     'PATCH /user', 'DELETE /oauth/resonite', 'GET /apps/zoubank/balance',
     'PUT /user/avatar', 'DELETE /user/avatar',
@@ -41,6 +51,8 @@ export function localDevelopmentApi(origin: string, providers = {resonite: false
       if (req.query.link === new URL('/login', bankOrigin).href) return next();
       return res.status(403).json({success: false, message: '開発用の銀行以外にはトークンを発行できません。'});
     }
+    // The local Misskey server asks which Auth user one of its own accounts belongs to. Other servers stay closed.
+    if (req.method === 'GET' && req.path === '/user/search' && misskeyOrigin && req.query.misskeyHost === misskeyOrigin) return next();
     if (allowed.has(req.method + ' ' + req.path)) return next();
     if (req.method === 'GET' && /^\/admin\/users\/[^/]+$/.test(req.path)) return next();
     if (req.method === 'DELETE' && /^\/admin\/service-keys\/[^/]+$/.test(req.path)) return next();

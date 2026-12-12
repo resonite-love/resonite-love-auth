@@ -66,7 +66,8 @@ app.use((req, res, next) => req.path === '/api/user/avatar' ? next() : parseJson
 app.use(cookieParser())
 app.use(express.urlencoded({extended: true}));
 app.use(cors())
-if (localDevelopment.enabled) app.use('/api', localDevelopmentApi(localDevelopment.origin, {resonite: resoniteEnabled, discord: discordEnabled}, localDevelopment.bankOrigin));
+const localMisskeyOrigin = localDevelopment.enabled ? localDevelopment.misskeyOrigin : undefined;
+if (localDevelopment.enabled) app.use('/api', localDevelopmentApi(localDevelopment.origin, {resonite: resoniteEnabled, discord: discordEnabled}, localDevelopment.bankOrigin, localMisskeyOrigin));
 
 if (process.env.NODE_ENV === "production") {
   app.use(express.static('front/dist'))
@@ -201,10 +202,10 @@ app.get("/api/user", checkTokenMiddleware, async (req: RequestWithUser, res) => 
 app.get("/api/user/search", async (req, res) => {
   const misskeyId = req.query.misskeyId;
   const origin = typeof req.query.misskeyHost === 'string' ? req.query.misskeyHost : LEGACY_ORIGIN;
-  if (typeof misskeyId !== 'string' || !misskeyId || !(MISSKEY_ORIGINS as readonly string[]).includes(origin)) return res.status(400).json({success: false});
+  if (typeof misskeyId !== 'string' || !misskeyId || !((MISSKEY_ORIGINS as readonly string[]).includes(origin) || origin === localMisskeyOrigin)) return res.status(400).json({success: false});
   let user;
   try {
-    const identities = await linkedIdentities({origin, userId: misskeyId, username: ''});
+    const identities = await linkedIdentities({origin, userId: misskeyId, username: ''}, fetch, localMisskeyOrigin ? [localMisskeyOrigin] : []);
     user = await findIdentityUser(prisma, identities);
   } catch {
     return res.status(503).json({success: false, message: 'アカウントの紐づきを確認できません。しばらく待って再読み込みしてください。'});
@@ -214,7 +215,7 @@ app.get("/api/user/search", async (req, res) => {
 });
 
 app.use('/api/oauth/misskey', createMisskeyRouter({prisma, clientId, redirectUri, checkToken: checkTokenMiddleware, generateLongToken,
-  reconcileBank: reconcileAccounts, registration}));
+  reconcileBank: reconcileAccounts, registration, localOrigin: localMisskeyOrigin}));
 
 const userSearchCache: Record<string, any> = {}
 app.get("/api/proxy/resonite/users", async (req, res) => {

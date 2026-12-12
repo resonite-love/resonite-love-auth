@@ -7,7 +7,7 @@ import {useAppState} from "./contexts/Application.tsx";
 import UserSearch from "./components/UserSearch.tsx";
 import {UserInfo} from "./components/UserInfo.tsx";
 import {RegistrationPrompt} from './components/RegistrationPrompt.tsx';
-import {appName} from './config.ts';
+import {appName, localMisskeyOrigin} from './config.ts';
 const AdminPage = lazy(() => import('./components/AdminPage.tsx').then(module => ({default: module.AdminPage})));
 
 function App() {
@@ -75,6 +75,9 @@ function App() {
                     action: () => void beginMisskey('https://misskey.resonite.love')},
                   {label: linkingExisting ? 'ぐりすぺでログイン' : 'ぐりすぺでログイン・登録', logo: gridspaceLogo, background: '#86b300', hover: '#779f00', color: '#172600',
                     action: () => void beginMisskey('https://misskey.grid-space.io')},
+                  ...(localMisskeyOrigin ? [{label: linkingExisting ? 'ローカルMisskeyでログイン（テスト用）' : 'ローカルMisskeyでログイン・登録（テスト用）',
+                    logo: '/brand/local-test.svg', background: '#334155', hover: '#1e293b', color: '#ffffff',
+                    action: () => void beginMisskey(localMisskeyOrigin)}] : []),
                 ].map(({label, action, logo, background, hover, color}) => <Button key={label} variant="contained" fullWidth
                   sx={{minHeight: 56, px: 1.75, py: 1.25, display: 'grid', gridTemplateColumns: '32px 1fr', gap: 1.5,
                     textAlign: 'left', textTransform: 'none', fontWeight: 600, lineHeight: 1.4, boxShadow: 'none',

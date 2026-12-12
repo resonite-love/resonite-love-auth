@@ -2,6 +2,7 @@ import {createContext, ReactNode, useContext, useEffect, useRef, useState} from 
 import {claim, discordLink, discordLogin, getUserInfo, linkMisskey, login as apiLogin,
   loginRequest, loginWithMisskey, refresh} from "../api.ts";
 import {useTranslation} from "./Translation.tsx";
+import {localMisskeyOrigin} from "../config.ts";
 import {Language} from "../components/LanguageButton.tsx";
 
 export type LoginState = "notLoggedIn" | "loginRequested" | "loggedIn";
@@ -48,9 +49,11 @@ export const AppStateProvider = ({children}: {children: ReactNode}) => {
     if (started.current) return;
     started.current = true;
     const params = new URLSearchParams(window.location.search);
-    const code = params.get("code");
-    const state = params.get("state");
-    const issuer = params.get("iss");
+    // The local test Misskey returns with its one-time session instead of an OAuth code.
+    const localSession = localMisskeyOrigin ? params.get("session") : null;
+    const code = params.get("code") ?? localSession;
+    const state = params.get("state") ?? localSession;
+    const issuer = params.get("iss") ?? (localSession ? localMisskeyOrigin : null);
     if (params.get("lang")) setLanguage(params.get("lang")!.substring(0, 2) as Language);
     if (params.get("userId")) setUserId(params.get("userId")!);
     if (params.get("username")) setUsername(params.get("username")!);
@@ -69,7 +72,7 @@ export const AppStateProvider = ({children}: {children: ReactNode}) => {
         setLoginState(user ? "loggedIn" : "notLoggedIn");
         if (code) {
           const linking = !!user && !user.linkingExistingAccount;
-          const result = issuer === "https://misskey.resonite.love" || issuer === "https://misskey.grid-space.io"
+          const result = issuer === "https://misskey.resonite.love" || issuer === "https://misskey.grid-space.io" || (!!localMisskeyOrigin && issuer === localMisskeyOrigin)
             ? await (linking ? linkMisskey(code, state, issuer) : loginWithMisskey(code, state, issuer))
             : issuer === "https://discord.com"
               ? await (linking ? discordLink(code, state, issuer) : discordLogin(code, state, issuer))

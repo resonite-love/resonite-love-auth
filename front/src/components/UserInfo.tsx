@@ -4,7 +4,7 @@ import {useAppState} from '../contexts/Application.tsx';
 import {claimMisskeyLink, discordOAuth, discordUnlink, getResoniteUserByUserId, logout, unlinkMisskey, unlinkResonite, updateDisplayName} from '../api.ts';
 import {parseResDB, ResoniteUser} from '../lib/share.ts';
 import {useTranslation} from '../contexts/Translation.tsx';
-import {appName} from '../config.ts';
+import {appName, localMisskeyOrigin} from '../config.ts';
 import {ResoniteLinkDialog} from './ResoniteLinkDialog.tsx';
 import {ProfileAvatar} from './ProfileAvatar.tsx';
 import {ApplicationList} from './ApplicationList.tsx';
@@ -38,6 +38,7 @@ export const UserInfo = () => {
 
   const legacy = userInfo.misskeyAccounts?.find(account => account.origin === 'https://misskey.resonite.love');
   const grid = userInfo.misskeyAccounts?.find(account => account.origin === 'https://misskey.grid-space.io');
+  const local = localMisskeyOrigin ? userInfo.misskeyAccounts?.find(account => account.origin === localMisskeyOrigin) : undefined;
   const displayName = userInfo.displayName || resoniteUser?.username || appName;
   const authId = `koko_${userInfo.id}`;
   async function copyAuthId() {
@@ -81,6 +82,9 @@ export const UserInfo = () => {
     {key: 'grid', title: 'ぐりすぺミスキー', logo: gridspaceLogo, color: '#86b300',
       linked: !!grid, detail: grid ? '@' + grid.username + '@' + new URL(grid.origin).hostname : null,
       action: () => void action('grid', () => grid ? unlinkMisskey('https://misskey.grid-space.io') : claimMisskeyLink('https://misskey.grid-space.io', 'link'))},
+    ...(localMisskeyOrigin ? [{key: 'local', title: 'ローカルMisskey（テスト用）', logo: '/brand/local-test.svg', color: '#334155',
+      linked: !!local, detail: local ? '@' + local.username + '@' + new URL(local.origin).host : null,
+      action: () => void action('local', () => local ? unlinkMisskey(localMisskeyOrigin) : claimMisskeyLink(localMisskeyOrigin, 'link'))}] : []),
   ];
 
   return <Container component="main" maxWidth="lg" sx={{py: 3}}>

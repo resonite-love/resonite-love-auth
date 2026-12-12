@@ -1,4 +1,4 @@
-import {randomBytes, createHash} from 'node:crypto';
+import {randomBytes, randomUUID, createHash} from 'node:crypto';
 import {Router, Request, RequestHandler} from 'express';
 import type {PrismaClient, User} from '@prisma/client';
 
@@ -6,7 +6,7 @@ import {MISSKEY_ORIGINS, LEGACY_ORIGIN, linkedIdentities, reconcileIdentity, fin
 import {authenticationError, type RegistrationFlow} from './registration.mjs';
 export {MISSKEY_ORIGINS, LEGACY_ORIGIN} from './identity.mjs';
 type AuthRequest = Request & {user?: User};
-type Attempt = {origin: string; verifier: string; userId?: string; expires: number; registrationToken?: string};
+type Attempt = {origin: string; verifier: string; userId?: string; expires: number; registrationToken?: string; miauth?: boolean};
 
 export function createMisskeyRouter(options: {
   prisma: PrismaClient;
@@ -17,8 +17,12 @@ export function createMisskeyRouter(options: {
   fetch?: typeof fetch;
   reconcileBank?: (identity: BankIdentity) => Promise<void>;
   registration?: RegistrationFlow;
+  /** Local development only: a loopback Misskey server offered as an extra sign-in choice. */
+  localOrigin?: string;
 }) {
   const router = Router();
+  const localOrigins = options.localOrigin ? [options.localOrigin] : [];
+  const origins: readonly string[] = [...MISSKEY_ORIGINS, ...localOrigins];
   const attempts = new Map<string, Attempt>();
   const request = options.fetch ?? fetch;
   const secure = new URL(options.redirectUri).protocol === 'https:';
@@ -30,9 +34,18 @@ export function createMisskeyRouter(options: {
     next();
   }, (req: AuthRequest, res) => {
     const origin = typeof req.query.origin === 'string' ? req.query.origin : LEGACY_ORIGIN;
-    if (!(MISSKEY_ORIGINS as readonly string[]).includes(origin)) return res.status(400).json({success: false, message: 'Unsupported Misskey server'});
+    if (!origins.includes(origin)) return res.status(400).json({success: false, message: 'Unsupported Misskey server'});
     for (const [state, attempt] of attempts) if (attempt.expires <= Date.now()) attempts.delete(state);
     if (attempts.size >= 1000) return res.status(429).json({success: false, message: 'Please try again later'});
+    if (origin === options.localOrigin) {
+      // The local test server signs in with MiAuth. It needs no public client metadata, so it works without the OAuth tunnel or internet access.
+      const session = randomUUID();
+      attempts.set(session, {origin, verifier: '', miauth: true, userId: req.query.mode === 'link' ? req.user?.id : undefined, expires: Date.now() + 300_000,
+        registrationToken: options.registration?.context(req)});
+      const url = new URL('/miauth/' + session, origin);
+      url.search = new URLSearchParams({name: 'KokoAuth (local development)', callback: options.redirectUri, permission: 'read:account'}).toString();
+      return res.cookie('misskey_oauth', session, {...cookie, maxAge: 300_000}).json({success: true, url: url.href});
+    }
     const state = randomBytes(32).toString('base64url');
     const verifier = randomBytes(32).toString('base64url');
     attempts.set(state, {origin, verifier, userId: req.query.mode === 'link' ? req.user?.id : undefined, expires: Date.now() + 300_000,
@@ -56,23 +69,35 @@ export function createMisskeyRouter(options: {
     }
     try {
       await options.registration?.verify(req, attempt.registrationToken);
-      const tokenRes = await request(new URL('/oauth/token', attempt.origin), {
-        method: 'POST', headers: {'Content-Type': 'application/x-www-form-urlencoded'}, signal: AbortSignal.timeout(15_000),
-        body: new URLSearchParams({grant_type: 'authorization_code', code, client_id: options.clientId, redirect_uri: options.redirectUri, code_verifier: attempt.verifier}),
-      });
-      if (!tokenRes.ok) throw new Error('Token exchange failed');
-      const token = await tokenRes.json() as {access_token?: unknown};
-      if (typeof token.access_token !== 'string' || !token.access_token) throw new Error('Invalid token response');
-      const identityRes = await request(new URL('/api/i', attempt.origin), {
-        method: 'POST', headers: {'Content-Type': 'application/json'}, signal: AbortSignal.timeout(15_000), body: JSON.stringify({i: token.access_token}),
-      });
-      if (!identityRes.ok) throw new Error('Identity request failed');
-      const identity = await identityRes.json() as {id?: unknown; username?: unknown; name?: unknown};
+      let identity: {id?: unknown; username?: unknown; name?: unknown};
+      if (attempt.miauth) {
+        // The session is the one-time secret: the server hands the approving account over exactly once.
+        const checkRes = await request(new URL('/api/miauth/' + state + '/check', attempt.origin), {
+          method: 'POST', headers: {'Content-Type': 'application/json'}, signal: AbortSignal.timeout(15_000), body: '{}',
+        });
+        if (!checkRes.ok) throw new Error('Identity request failed');
+        const checked = await checkRes.json() as {ok?: unknown; user?: unknown};
+        if (checked.ok !== true || !checked.user || typeof checked.user !== 'object') throw new Error('Invalid identity');
+        identity = checked.user;
+      } else {
+        const tokenRes = await request(new URL('/oauth/token', attempt.origin), {
+          method: 'POST', headers: {'Content-Type': 'application/x-www-form-urlencoded'}, signal: AbortSignal.timeout(15_000),
+          body: new URLSearchParams({grant_type: 'authorization_code', code, client_id: options.clientId, redirect_uri: options.redirectUri, code_verifier: attempt.verifier}),
+        });
+        if (!tokenRes.ok) throw new Error('Token exchange failed');
+        const token = await tokenRes.json() as {access_token?: unknown};
+        if (typeof token.access_token !== 'string' || !token.access_token) throw new Error('Invalid token response');
+        const identityRes = await request(new URL('/api/i', attempt.origin), {
+          method: 'POST', headers: {'Content-Type': 'application/json'}, signal: AbortSignal.timeout(15_000), body: JSON.stringify({i: token.access_token}),
+        });
+        if (!identityRes.ok) throw new Error('Identity request failed');
+        identity = await identityRes.json() as {id?: unknown; username?: unknown; name?: unknown};
+      }
       if (typeof identity.id !== 'string' || !identity.id || typeof identity.username !== 'string' || !identity.username) throw new Error('Invalid identity');
       const externalUserId = identity.id;
       const username = identity.username;
       const displayName = typeof identity.name === 'string' && identity.name ? identity.name : username;
-      const identities = await linkedIdentities({origin: attempt.origin, userId: externalUserId, username}, request);
+      const identities = await linkedIdentities({origin: attempt.origin, userId: externalUserId, username}, request, localOrigins);
       let user: User;
       if (attempt.registrationToken && options.registration) {
         const existing = await findIdentityUser(options.prisma, identities);
@@ -96,7 +121,7 @@ export function createMisskeyRouter(options: {
   router.post('/link', withAuth, complete);
   router.delete('/', withAuth, async (req: AuthRequest, res) => {
     const origin = typeof req.query.origin === 'string' ? req.query.origin : LEGACY_ORIGIN;
-    if (!(MISSKEY_ORIGINS as readonly string[]).includes(origin)) return res.status(400).json({success: false});
+    if (!origins.includes(origin)) return res.status(400).json({success: false});
     const user = req.user!;
     const accounts = await options.prisma.misskeyAccount.count({where: {userId: user.id}});
     if (!user.resoniteUserId && !user.discordId && accounts <= 1) return res.status(409).json({success: false, message: '最後のログイン方法は解除できません。'});

@@ -61,6 +61,17 @@ PUT /api/user/avatar accepts JSON {dataUrl}; DELETE /api/user/avatar removes the
 
 Validation: 48 tests passed, schema comparison found no difference, builds/type checks passed, npm audit reported 0 findings. Browser checks covered choosing an image, square cropping, dragging and zooming, and the actual client compressor produced a 256 × 256 WebP data URL of 7575 bytes. The temporary component preview was removed.
 
+## Local test Misskey sign-in
+
+Set `LOCAL_MISSKEY_ORIGIN=http://localhost:3210` (the `url` of a Misskey server running on this PC) in the environment or the ignored `.env.development.local` file, then restart `npm run dev`. A fifth choice, ローカルMisskeyでログイン・登録（テスト用）, appears on the sign-in screen, and the connection settings gain a matching card. Without the setting nothing changes.
+
+- The value must be a loopback HTTP origin, separate from Auth and the bank. Production ignores it: it is read only in local development mode.
+- Sign-in uses MiAuth with the `read:account` permission: Auth opens `/miauth/<one-time session>` on the local Misskey and, after approval, reads the approving account once from `/api/miauth/<session>/check`. No public client metadata is involved, so this choice keeps working when the OAuth metadata tunnel has expired or there is no internet access. The session is bound to the browser by the same short-lived cookie as the OAuth state.
+- While this setting is present, `npm run dev` keeps Auth running when the metadata tunnel stops, and logs that GridSpace and Resonite.love sign-in need a restart. Without the setting the runner still exits, as before.
+- GridSpace is not asked about these accounts. A local account belongs to exactly one Auth user and is never paired with a Resonite.love or GridSpace account.
+- `GET /api/user/search?misskeyId=…&misskeyHost=<LOCAL_MISSKEY_ORIGIN>` answers for the configured server only, so the local Misskey can find the Auth user of one of its accounts. Other hosts stay closed in local development.
+- Tests: `test/local-misskey.test.mjs` (configuration, lookup rule, registration, repeat sign-in, second-account conflict, unlinking).
+
 ## Local bank integration
 
 Set `BANK_ORIGIN=http://127.0.0.1:53450` in the environment or ignored `.env.development.local`, then restart `npm run dev`. The application link, token audience and reconciliation endpoint all use this origin. Reconciliation calls `/api/auth/reconcile` through the bank frontend's API proxy.

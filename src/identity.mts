@@ -13,7 +13,9 @@ export async function canonicalUser(prisma: IdentityDb, id: string) {
   return alias?.user ?? prisma.user.findUnique({where: {id}});
 }
 
-export async function linkedIdentities(identity: Identity, request: typeof fetch = fetch): Promise<Identity[]> {
+/** standaloneOrigins: servers GridSpace knows nothing about (the local test Misskey), so their accounts are never paired. */
+export async function linkedIdentities(identity: Identity, request: typeof fetch = fetch, standaloneOrigins: readonly string[] = []): Promise<Identity[]> {
+  if (standaloneOrigins.includes(identity.origin)) return [identity];
   const response = await request('https://misskey.grid-space.io/api/gridspace/identity', {
     method: 'POST', headers: {'Content-Type': 'application/json', 'User-Agent': 'Resonite.Love Auth/1.2 (+https://auth.resonite.love/)'},
     body: JSON.stringify({origin: identity.origin, userId: identity.userId}), signal: AbortSignal.timeout(15_000),
@@ -67,7 +69,7 @@ export async function reconcileIdentity(prisma: PrismaClient, identities: Identi
   const fields = ['resoniteUserId', 'resoniteUsername', 'discordId'] as const;
   for (const field of fields) if (new Set(owners.map(owner => owner[field]).filter(Boolean)).size > 1) throw new Error('IDENTITY_ALREADY_LINKED');
   const combinedAccounts = await tx.misskeyAccount.findMany({where: {userId: {in: owners.map(owner => owner.id)}}});
-  for (const origin of MISSKEY_ORIGINS) {
+  for (const origin of new Set<string>([...MISSKEY_ORIGINS, ...identities.map(identity => identity.origin)])) {
     const ids = new Set([...combinedAccounts.filter(account => account.origin === origin).map(account => account.externalUserId),
       ...identities.filter(identity => identity.origin === origin).map(identity => identity.userId)]);
     if (ids.size > 1) throw new Error('IDENTITY_ALREADY_LINKED');
